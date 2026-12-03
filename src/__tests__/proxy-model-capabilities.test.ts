@@ -429,4 +429,124 @@ describe('IDE Cloud Code catalog and picker groups', () => {
       }
     },
   );
+
+  it('expands a single model with supportedThinkingLevels into groupedModels and routes every level without duplicate models', async () => {
+    const captured: { model: string; reasoning_effort?: string }[] = [];
+    const upstream = http.createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      captured.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] }),
+      );
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    let proxy: http.Server | undefined;
+    try {
+      const single = {
+        name: 'models/openrouter/nemotron-ultra',
+        displayName: 'Nemotron 3 Ultra (free)',
+        description: '',
+        provider: 'openrouter',
+        apiFormat: 'openai',
+        apiKey: '',
+        apiUrl: `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`,
+        externalModelName: 'nvidia/nemotron-3-ultra',
+        maxRetries: 0,
+        supportedThinkingLevels: [
+          { suffix: 'low', displayName: 'Low' },
+          { suffix: 'medium', displayName: 'Medium' },
+          { suffix: 'high', displayName: 'High' },
+          { suffix: 'xhigh', displayName: 'XHigh' },
+        ],
+      };
+      let handler: http.RequestListener | undefined;
+      const catalog = requestModels(
+        '/v1internal:fetchAvailableModels',
+        { models: { native: { displayName: 'Native', model: 'MODEL_PLACEHOLDER_M1' } }, agentModelSorts: [{ displayName: 'Recommended', groups: [{ modelIds: ['native'] }] }] },
+        undefined,
+        {},
+        {
+          models: [single],
+          captureHandler: (value) => {
+            handler = value;
+          },
+        },
+      );
+      proxy = http.createServer(handler!);
+      await new Promise<void>((resolve) => proxy!.listen(0, '127.0.0.1', resolve));
+      const groupKeys = Object.keys(catalog.groupedModels || {});
+      expect(groupKeys).toHaveLength(1);
+      const groupKey = groupKeys[0];
+      expect(catalog.groupedModels[groupKey]).toEqual({
+        displayName: 'Nemotron 3 Ultra (free)',
+        supportedThinkingLevels: [
+          { thinkingSuffix: 'low', thinkingDisplayName: 'Low' },
+          { thinkingSuffix: 'medium', thinkingDisplayName: 'Medium' },
+          { thinkingSuffix: 'high', thinkingDisplayName: 'High' },
+          { thinkingSuffix: 'xhigh', thinkingDisplayName: 'XHigh' },
+        ],
+      });
+      const customSlugs = Object.keys(catalog.models).filter((k) => k !== 'native');
+      expect(customSlugs).toEqual([`${groupKey}-low`, `${groupKey}-medium`, `${groupKey}-high`, `${groupKey}-xhigh`]);
+      expect(new Set(customSlugs.map((slug) => catalog.models[slug].model)).size).toBe(4);
+      for (const slug of customSlugs) {
+        expect(catalog.models[slug].model).toMatch(/^MODEL_PLACEHOLDER_M\d+$/);
+        const enumName = catalog.models[slug].model;
+        const response = await fetch(
+          `http://127.0.0.1:${(proxy.address() as { port: number }).port}/v1internal:generateContent`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: enumName,
+              request: { contents: [{ role: 'user', parts: [{ text: 'Reply OK' }] }] },
+            }),
+          },
+        );
+        expect(response.status).toBe(200);
+      }
+      expect(captured.map((req) => req.reasoning_effort)).toEqual(['low', 'medium', 'high', 'xhigh']);
+    } finally {
+      for (const server of [proxy, upstream])
+        if (server) {
+          server.closeAllConnections();
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+    }
+  });
+
+  it('auto-groups existing sibling (<effort>) variant models into groupedModels', () => {
+    const models = ['low', 'medium', 'high'].map((effort) => ({
+      name: `models/openrouter/test-${effort}`,
+      displayName: `Test Free (${effort})`,
+      description: '',
+      provider: 'openrouter',
+      apiFormat: 'openai',
+      apiKey: '',
+      apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
+      externalModelName: 'vendor/test-model:free',
+      reasoningEffort: effort,
+    }));
+    const catalog = requestModels(
+      '/v1internal:fetchAvailableModels',
+      { models: {} },
+      undefined,
+      {},
+      { models, captureHandler: () => {} },
+    );
+    const groupKeys = Object.keys(catalog.groupedModels || {});
+    expect(groupKeys).toHaveLength(1);
+    const groupKey = groupKeys[0];
+    expect(catalog.groupedModels[groupKey]).toEqual({
+      displayName: 'Test Free',
+      supportedThinkingLevels: [
+        { thinkingSuffix: 'low', thinkingDisplayName: 'Low' },
+        { thinkingSuffix: 'medium', thinkingDisplayName: 'Medium' },
+        { thinkingSuffix: 'high', thinkingDisplayName: 'High' },
+      ],
+    });
+    expect(Object.keys(catalog.models)).toEqual([`${groupKey}-low`, `${groupKey}-medium`, `${groupKey}-high`]);
+  });
 });

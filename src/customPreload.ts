@@ -1,6 +1,113 @@
 /** Custom-model UI, appended to the vendor preload. Sandboxed preloads require Electron only. */
 import { ipcRenderer } from 'electron';
 
+type ApiFormat = 'openai' | 'anthropic' | 'google';
+interface ProviderPreset {
+  id: string;
+  label: string;
+  defaultUrl: string;
+  apiFormat: ApiFormat;
+  keyRequired: boolean;
+  pricingUrl?: string;
+  benchmarkUrl?: string;
+  category?: string;
+}
+const preset = (
+  id: string,
+  label: string,
+  defaultUrl: string,
+  apiFormat: ApiFormat = 'openai',
+  keyRequired = true,
+  pricingUrl?: string,
+  benchmarkUrl?: string,
+  category?: string,
+): ProviderPreset => ({ id, label, defaultUrl, apiFormat, keyRequired, pricingUrl, benchmarkUrl, category });
+
+const PROVIDERS: readonly ProviderPreset[] = [
+  // Major cloud providers
+  preset('anthropic', 'Anthropic', 'https://api.anthropic.com/v1/messages', 'anthropic', true, 'https://www.anthropic.com/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=anthropic', 'Major Cloud'),
+  preset('google', 'Google Gemini', 'https://generativelanguage.googleapis.com/v1beta', 'google', true, 'https://ai.google.dev/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=google', 'Major Cloud'),
+  preset('google-cloudcode', 'Google Cloud Code account pool', 'https://daily-cloudcode-pa.googleapis.com', 'google', false, undefined, undefined, 'Major Cloud'),
+  preset('openai', 'OpenAI', 'https://api.openai.com/v1/chat/completions', 'openai', true, 'https://openai.com/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=openai', 'Major Cloud'),
+  preset('xai', 'xAI (Grok)', 'https://api.x.ai/v1/chat/completions', 'openai', true, 'https://x.ai/api#pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=xai', 'Major Cloud'),
+  preset('cohere', 'Cohere (Trial free tier)', 'https://api.cohere.com/compatibility/v1/chat/completions', 'openai', true, 'https://cohere.com/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=cohere', 'Major Cloud'),
+  preset('mistral', 'Mistral (Free tier)', 'https://api.mistral.ai/v1/chat/completions', 'openai', true, 'https://mistral.ai/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=mistral', 'Major Cloud'),
+  preset('codestral', 'Codestral (Free tier)', 'https://codestral.mistral.ai/v1/chat/completions', 'openai', true, 'https://mistral.ai/pricing', undefined, 'Major Cloud'),
+  preset('deepseek', 'DeepSeek', 'https://api.deepseek.com/v1/chat/completions', 'openai', true, 'https://api-docs.deepseek.com/quick_start/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=deepseek', 'Major Cloud'),
+  preset('kimi', 'Moonshot / Kimi', 'https://api.moonshot.ai/v1/chat/completions', 'openai', true, 'https://platform.moonshot.cn/docs/pricing', undefined, 'Major Cloud'),
+  preset('minimax', 'MiniMax', 'https://api.minimax.io/anthropic/v1/messages', 'anthropic', true, 'https://api.minimax.io/documents', undefined, 'Major Cloud'),
+  preset('zai', 'Z.AI (Anthropic)', 'https://api.z.ai/api/anthropic/v1/messages', 'anthropic', true, 'https://www.z.ai/pricing', undefined, 'Major Cloud'),
+  preset('bigmodel', 'Zhipu BigModel (Free GLM-Flash)', 'https://open.bigmodel.cn/api/paas/v4/chat/completions', 'openai', true, 'https://bigmodel.cn/pricing', undefined, 'Major Cloud'),
+  preset('zai-openai', 'Z.AI OpenAI (Free GLM-Flash)', 'https://api.z.ai/api/paas/v4/chat/completions', 'openai', true, 'https://www.z.ai/pricing', undefined, 'Major Cloud'),
+  preset('yi', '01.AI / Yi', 'https://api.lingyiwanwu.com/v1/chat/completions', 'openai', true, 'https://platform.lingyiwanwu.com/docs/pricing', undefined, 'Major Cloud'),
+  preset('stepfun', 'StepFun', 'https://api.stepfun.com/v1/chat/completions', 'openai', true, 'https://platform.stepfun.com/pricing', undefined, 'Major Cloud'),
+  preset('xiaomi-mimo', 'Xiaomi MiMo', 'https://api.xiaomimimo.com/v1/chat/completions', 'openai', true, 'https://api.xiaomimimo.com/pricing', undefined, 'Major Cloud'),
+  preset('volcengine', 'Volcengine Ark (Doubao)', 'https://ark.cn-beijing.volces.com/api/v3/chat/completions', 'openai', true, 'https://www.volcengine.com/docs/82379/1131058', undefined, 'Major Cloud'),
+  preset('dashscope', 'Alibaba Cloud Model Studio (International)', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions', 'openai', true, 'https://help.aliyun.com/zh/dashscope/developer-reference/api-pricing', undefined, 'Major Cloud'),
+  preset('dashscope-cn', 'Alibaba Cloud DashScope (China)', 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', 'openai', true, 'https://help.aliyun.com/zh/dashscope/developer-reference/api-pricing', undefined, 'Major Cloud'),
+  preset('modelscope', 'ModelScope (Free API tier)', 'https://api-inference.modelscope.cn/v1/chat/completions', 'openai', true, 'https://modelscope.cn/pricing', undefined, 'Major Cloud'),
+  preset('fireworks', 'Fireworks AI', 'https://api.fireworks.ai/inference/v1/chat/completions', 'openai', true, 'https://fireworks.ai/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=fireworks', 'Major Cloud'),
+  preset('together', 'Together AI', 'https://api.together.ai/v1/chat/completions', 'openai', true, 'https://www.together.ai/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=together', 'Major Cloud'),
+  preset('perplexity', 'Perplexity (Sonar)', 'https://api.perplexity.ai/chat/completions', 'openai', true, 'https://docs.perplexity.ai/docs/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=perplexity', 'Major Cloud'),
+  preset('groq', 'Groq (Free tier)', 'https://api.groq.com/openai/v1/chat/completions', 'openai', true, 'https://console.groq.com/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=groq', 'Major Cloud'),
+  preset('cerebras', 'Cerebras (Free tier)', 'https://api.cerebras.ai/v1/chat/completions', 'openai', true, 'https://cloud.cerebras.ai/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=cerebras', 'Major Cloud'),
+  preset('sambanova', 'SambaNova (Free tier)', 'https://api.sambanova.ai/v1/chat/completions', 'openai', true, 'https://cloud.sambanova.ai/pricing', undefined, 'Major Cloud'),
+  preset('nvidia', 'NVIDIA NIM (Free tier)', 'https://integrate.api.nvidia.com/v1/chat/completions', 'openai', true, 'https://build.nvidia.com/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=nvidia', 'Major Cloud'),
+  preset('google-openai', 'Google Gemini (OpenAI compatible / Free tier)', 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'openai', true, 'https://ai.google.dev/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=google', 'Major Cloud'),
+  preset('github-models', 'GitHub Models (Free with GitHub PAT)', 'https://models.github.ai/inference/chat/completions', 'openai', true, 'https://github.com/marketplace/models', undefined, 'Major Cloud'),
+  preset('workers-ai', 'Cloudflare Workers AI (Free daily quota)', 'https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1/chat/completions', 'openai', true, 'https://developers.cloudflare.com/workers-ai/platform/pricing/', undefined, 'Major Cloud'),
+
+  // Free tier / router providers
+  preset('openrouter', 'OpenRouter (Free models & router)', 'https://openrouter.ai/api/v1/chat/completions', 'openai', true, 'https://openrouter.ai/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=openrouter', 'Free Tier / Router'),
+  preset('pollinations', 'Pollinations.AI (Free tier)', 'https://gen.pollinations.ai/v1/chat/completions', 'openai', false, 'https://pollinations.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('requesty', 'Requesty (Free tier router)', 'https://router.requesty.ai/v1/chat/completions', 'openai', true, 'https://requesty.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('huggingface', 'Hugging Face Inference Providers (Free tier)', 'https://router.huggingface.co/v1/chat/completions', 'openai', true, 'https://huggingface.co/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=huggingface', 'Free Tier / Router'),
+  preset('chutes', 'Chutes AI (Free tier)', 'https://llm.chutes.ai/v1/chat/completions', 'openai', true, 'https://chutes.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('hyperbolic', 'Hyperbolic (Free credits)', 'https://api.hyperbolic.xyz/v1/chat/completions', 'openai', true, 'https://hyperbolic.xyz/pricing', undefined, 'Free Tier / Router'),
+  preset('nebius', 'Nebius AI Studio (Free credits)', 'https://api.studio.nebius.ai/v1/chat/completions', 'openai', true, 'https://studio.nebius.ai/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=nebius', 'Free Tier / Router'),
+  preset('deepinfra', 'DeepInfra', 'https://api.deepinfra.com/v1/openai/chat/completions', 'openai', true, 'https://deepinfra.com/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=deepinfra', 'Free Tier / Router'),
+  preset('novita', 'Novita AI', 'https://api.novita.ai/openai/v1/chat/completions', 'openai', true, 'https://novita.ai/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=novita', 'Free Tier / Router'),
+  preset('friendli', 'FriendliAI (Free serverless credits)', 'https://api.friendli.ai/serverless/v1/chat/completions', 'openai', true, 'https://friendli.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('kluster', 'Kluster.ai (Free tier)', 'https://api.kluster.ai/v1/chat/completions', 'openai', true, 'https://kluster.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('ovhcloud', 'OVHcloud AI Endpoints (Free tier)', 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', 'openai', true, 'https://www.ovhcloud.com/en/ai/pricing/', undefined, 'Free Tier / Router'),
+  preset('inference-net', 'Inference.net (Free credits)', 'https://api.inference.net/v1/chat/completions', 'openai', true, 'https://inference.net/pricing', undefined, 'Free Tier / Router'),
+  preset('targon', 'Targon Serverless', 'https://api.targon.com/v1/chat/completions', 'openai', true, 'https://targon.com/pricing', undefined, 'Free Tier / Router'),
+  preset('glhf', 'GLHF.chat', 'https://glhf.chat/api/openai/v1/chat/completions', 'openai', true, 'https://glhf.chat/pricing', undefined, 'Free Tier / Router'),
+  preset('venice', 'Venice AI', 'https://api.venice.ai/api/v1/chat/completions', 'openai', true, 'https://venice.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('baseten', 'Baseten Model APIs (Free credits)', 'https://inference.baseten.co/v1/chat/completions', 'openai', true, 'https://www.baseten.co/pricing', undefined, 'Free Tier / Router'),
+  preset('lambda', 'Lambda Inference', 'https://api.lambda.ai/v1/chat/completions', 'openai', true, 'https://lambda.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('featherless', 'Featherless AI', 'https://api.featherless.ai/v1/chat/completions', 'openai', true, 'https://featherless.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('arcee', 'Arcee AI', 'https://api.arcee.ai/api/v1/chat/completions', 'openai', true, 'https://www.arcee.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('ai21', 'AI21 Labs (Free trial credits)', 'https://api.ai21.com/studio/v1/chat/completions', 'openai', true, 'https://www.ai21.com/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=ai21', 'Free Tier / Router'),
+  preset('nanogpt', 'NanoGPT', 'https://nano-gpt.com/api/v1/chat/completions', 'openai', true, 'https://nano-gpt.com/pricing', undefined, 'Free Tier / Router'),
+  preset('helicone', 'Helicone AI Gateway', 'https://ai-gateway.helicone.ai/v1/chat/completions', 'openai', true, 'https://helicone.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('vercel-gateway', 'Vercel AI Gateway (Free credits)', 'https://ai-gateway.vercel.sh/v1/chat/completions', 'openai', true, 'https://vercel.com/ai-gateway/pricing', undefined, 'Free Tier / Router'),
+  preset('upstage', 'Upstage Solar (Free credits)', 'https://api.upstage.ai/v1/chat/completions', 'openai', true, 'https://www.upstage.ai/pricing', undefined, 'Free Tier / Router'),
+  preset('scaleway', 'Scaleway Generative APIs (Free credits)', 'https://api.scaleway.ai/v1/chat/completions', 'openai', true, 'https://www.scaleway.com/en/ai-generative-apis/pricing/', undefined, 'Free Tier / Router'),
+  preset('siliconflow', 'SiliconFlow (International)', 'https://api.siliconflow.com/v1/chat/completions', 'openai', true, 'https://cloud.siliconflow.cn/pricing', 'https://artificialanalysis.ai/leaderboards/models?provider=siliconflow', 'Free Tier / Router'),
+  preset('siliconflow-cn', 'SiliconFlow (China Free tier)', 'https://api.siliconflow.cn/v1/chat/completions', 'openai', true, 'https://cloud.siliconflow.cn/pricing', undefined, 'Free Tier / Router'),
+
+  // Gateway / Proxy providers
+  preset('opencode', 'OpenCode', 'https://opencode.ai/inference/openai/v1/chat/completions', 'openai', false, 'https://opencode.ai/pricing', undefined, 'Gateway / Proxy'),
+  preset('zen', 'OpenCode Zen', 'https://opencode.ai/zen/v1/chat/completions', 'openai', false, 'https://opencode.ai/pricing', undefined, 'Gateway / Proxy'),
+  preset('opencode-go', 'OpenCode Go', 'https://opencode.ai/inference/go/openai/v1/chat/completions', 'openai', false, 'https://opencode.ai/pricing', undefined, 'Gateway / Proxy'),
+  preset('wafer', 'Wafer (custom endpoint)', '', 'anthropic', false, undefined, undefined, 'Gateway / Proxy'),
+
+  // Local inference servers
+  preset('ollama', 'Ollama (Local)', 'http://localhost:11434/v1/chat/completions', 'openai', false, undefined, undefined, 'Local'),
+  preset('lmstudio', 'LM Studio (Local)', 'http://localhost:1234/v1/chat/completions', 'openai', false, undefined, undefined, 'Local'),
+  preset('llamacpp', 'llama.cpp (Local)', 'http://localhost:8080/v1/chat/completions', 'openai', false, undefined, undefined, 'Local'),
+  preset('vllm', 'vLLM (Local)', 'http://localhost:8000/v1/chat/completions', 'openai', false, undefined, undefined, 'Local'),
+  preset('localai', 'LocalAI (Local)', 'http://localhost:8080/v1/chat/completions', 'openai', false, undefined, undefined, 'Local'),
+  preset('tabby', 'TabbyAPI (Local)', 'http://localhost:5000/v1/chat/completions', 'openai', false, undefined, undefined, 'Local'),
+  preset('textgen', 'Text Generation WebUI (Local)', 'http://localhost:5000/v1/chat/completions', 'openai', false, undefined, undefined, 'Local'),
+  preset('litellm', 'LiteLLM (Local)', 'http://localhost:4000/v1/chat/completions', 'openai', false, undefined, undefined, 'Local'),
+  preset('aphrodite', 'Aphrodite (Local)', 'http://localhost:2242/v1/chat/completions', 'openai', false, undefined, undefined, 'Local'),
+
+  // Custom
+  preset('custom', 'Custom endpoint', '', 'openai', false, undefined, undefined, 'Custom'),
+];
+
 interface CustomModelEntry {
   name: string;
   displayName?: string;
@@ -14,14 +121,9 @@ interface CustomModelEntry {
   nativeRoles?: ('orchestrator' | 'executor')[];
   allowUnauthorized?: boolean;
   encrypted?: boolean;
+  /** Native thinking levels for model picker dropdown */
+  supportedThinkingLevels?: Array<{ suffix: string; displayName: string }>;
   [key: string]: unknown;
-}
-interface ProviderPreset {
-  id: string;
-  label: string;
-  defaultUrl: string;
-  apiFormat: string;
-  keyRequired: boolean;
 }
 interface ModelChoice {
   id: string;
@@ -91,6 +193,22 @@ interface AccountQuota {
   planTier?: string;
   email?: string;
 }
+interface LiveModelIntel {
+  promptPer1M?: number;
+  completionPer1M?: number;
+  isFree?: boolean;
+  intelligenceIndex?: number;
+  aaBlendedPrice?: number;
+  outputSpeed?: number;
+  latency?: number;
+  aaUrl?: string;
+}
+interface LiveIntelSnapshot {
+  fetchedAt: number;
+  openRouterById: Record<string, { promptPer1M: number; completionPer1M: number; isFree: boolean; contextLength?: number }>;
+  aaBySlug: Record<string, LiveModelIntel>;
+  usageUrls: Record<string, string>;
+}
 const storageAPI = {
   getCustomModels: (): Promise<CustomModelEntry[]> => ipcRenderer.invoke('storage:get-custom-models'),
   saveCustomModel: (model: CustomModelEntry): Promise<ActionResult> =>
@@ -103,21 +221,210 @@ const storageAPI = {
   getPresets: (): Promise<ProviderPreset[]> => ipcRenderer.invoke('storage:get-provider-presets'),
   discoverModels: (params: Partial<CustomModelEntry>): Promise<DiscoveryResult> =>
     ipcRenderer.invoke('storage:discover-models', params),
+  getLiveModelIntel: (forceRefresh = false): Promise<LiveIntelSnapshot> =>
+    ipcRenderer.invoke('storage:get-live-model-intel', forceRefresh),
+  openUsageWindow: (url: string, title?: string): Promise<ActionResult> =>
+    ipcRenderer.invoke('storage:open-usage-window', url, title),
 };
 
 window.addEventListener('DOMContentLoaded', () => {
   let modelList: CustomModelEntry[] = [];
   let renderVersion = 0;
   let searchTerm = '';
+  const readLocal = (k: string): string | null => {
+    try { return typeof localStorage !== 'undefined' ? localStorage.getItem(k) : null; } catch { return null; }
+  };
+  const writeLocal = (k: string, v: string): void => {
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(k, v); } catch { /* ignore */ }
+  };
+  type SortMode = 'name' | 'provider' | 'intelligence' | 'speed' | 'latency' | 'price';
+  const VALID_SORT_MODES: readonly SortMode[] = ['name', 'provider', 'intelligence', 'speed', 'latency', 'price'];
+  const savedSort = readLocal('agy.pickerSort') as SortMode | null;
+  let sortMode: SortMode = savedSort && VALID_SORT_MODES.includes(savedSort) ? savedSort : 'name';
+  const savedView = readLocal('agy.viewMode');
+  let viewMode: 'list' | 'hierarchical' = savedView === 'hierarchical' ? 'hierarchical' : 'list';
+  let statusFilter: 'all' | 'enabled' | 'disabled' = 'all';
+  let selectedUsageProvider = '';
+  let limitsOpen = false;
+  let hierarchicalCleanup: (() => void) | undefined;
+  let liveIntel: LiveIntelSnapshot = { fetchedAt: 0, openRouterById: {}, aaBySlug: {}, usageUrls: {} };
+  let liveIntelLoading: Promise<LiveIntelSnapshot> | undefined;
+  const refreshLiveIntel = (force = false): Promise<LiveIntelSnapshot> => {
+    if (!force && liveIntel.fetchedAt && Date.now() - liveIntel.fetchedAt < 3600_000) return Promise.resolve(liveIntel);
+    if (!force && liveIntelLoading) return liveIntelLoading;
+    liveIntelLoading = storageAPI
+      .getLiveModelIntel(force)
+      .then((snap) => {
+        if (snap && typeof snap === 'object') liveIntel = snap;
+        liveIntelLoading = undefined;
+        return liveIntel;
+      })
+      .catch(() => {
+        liveIntelLoading = undefined;
+        return liveIntel;
+      });
+    return liveIntelLoading;
+  };
+  const providerShortLabel = (providerId: string): string => {
+    const map: Record<string, string> = {
+      openrouter: 'OpenRouter',
+      nvidia: 'NVIDIA',
+      anthropic: 'Anthropic',
+      google: 'Google',
+      'google-openai': 'Google',
+      openai: 'OpenAI',
+      groq: 'Groq',
+      cerebras: 'Cerebras',
+      together: 'Together',
+      fireworks: 'Fireworks',
+      deepseek: 'DeepSeek',
+      mistral: 'Mistral',
+      xai: 'xAI',
+      kimi: 'Kimi',
+    };
+    if (map[providerId]) return map[providerId];
+    const preset = PROVIDERS.find((p) => p.id === providerId);
+    return preset ? preset.label.replace(/\s*\(.*\)$/, '').trim() : providerId;
+  };
+  const stripProviderPrefix = (rawLabel: string, providerId: string): string => {
+    const trimmed = String(rawLabel || '').trim();
+    const candidates = [providerId, providerShortLabel(providerId)].filter(Boolean);
+    for (const prefix of candidates) {
+      const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`^${escaped}\\s*/\\s*`, 'i');
+      if (re.test(trimmed)) return trimmed.replace(re, '').trim() || trimmed;
+    }
+    return trimmed;
+  };
+  const formatPrefixedDisplay = (model: Partial<CustomModelEntry>): string => {
+    const providerLabel = String(model.provider || '').trim();
+    const displayLabel = String(model.displayName || model.name || '').trim();
+    if (!providerLabel) return displayLabel;
+    const candidates = [providerLabel, providerShortLabel(providerLabel)].filter(Boolean);
+    for (const prefix of candidates) {
+      const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`^${escaped}\\s*/`, 'i').test(displayLabel)) return displayLabel;
+    }
+    return `${providerLabel}/${displayLabel}`;
+  };
+  const normalizeIntelKey = (raw: string): string =>
+    String(raw || '')
+      .toLowerCase()
+      .replace(/:free$/i, '')
+      .replace(/\s*\((?:free|off|minimal|low|medium|high|xhigh|max|thinking|reasoning|non-reasoning)\)\s*$/gi, '')
+      .replace(/^(openrouter|nvidia|anthropic|google|openai|groq|cerebras|together|fireworks|deepseek|mistral|xai)\//i, '')
+      .replace(/^[a-z0-9._-]+\//, '')
+      .replace(/[^a-z0-9]+/g, '');
+  const matchLiveIntel = (model: Partial<CustomModelEntry>): LiveModelIntel => {
+    const ext = String(model.externalModelName || '');
+    const cleanExt = ext.replace(/^models\//, '');
+    const orData = liveIntel.openRouterById?.[ext] || liveIntel.openRouterById?.[cleanExt];
+    const displayRaw = String(model.displayName || '');
+    const displayStripped = stripProviderPrefix(displayRaw, String(model.provider || ''));
+    const keys = [
+      normalizeIntelKey(cleanExt),
+      normalizeIntelKey(displayStripped),
+      normalizeIntelKey(displayRaw),
+    ].filter(Boolean);
+    let aa: LiveModelIntel | undefined;
+    for (const key of keys) {
+      if (liveIntel.aaBySlug?.[key]) {
+        aa = liveIntel.aaBySlug[key];
+        break;
+      }
+    }
+    return {
+      promptPer1M: orData?.promptPer1M,
+      completionPer1M: orData?.completionPer1M,
+      isFree: orData?.isFree ?? (ext.endsWith(':free') || /\(free\)/i.test(displayRaw)),
+      intelligenceIndex: aa?.intelligenceIndex,
+      aaBlendedPrice: aa?.aaBlendedPrice,
+      outputSpeed: aa?.outputSpeed,
+      latency: aa?.latency,
+      aaUrl: aa?.aaUrl,
+    };
+  };
+  const fmtUsd = (amount: number): string => {
+    if (amount >= 1) return String(+amount.toFixed(2));
+    if (amount >= 0.01) return String(+amount.toFixed(3));
+    return String(+amount.toFixed(4));
+  };
+  const formatIntelBadges = (model: Partial<CustomModelEntry>): string[] => {
+    const info = matchLiveIntel(model);
+    const badges: string[] = [];
+    if (info.isFree) badges.push('Free');
+    else if (info.promptPer1M !== undefined && info.completionPer1M !== undefined)
+      badges.push(`$${fmtUsd(info.promptPer1M)}/$${fmtUsd(info.completionPer1M)}`);
+    else if (info.aaBlendedPrice !== undefined) badges.push(`~$${fmtUsd(info.aaBlendedPrice)}/M`);
+    if (info.intelligenceIndex !== undefined) badges.push(`IQ ${info.intelligenceIndex}`);
+    if (info.outputSpeed !== undefined) badges.push(`${Math.round(info.outputSpeed)} t/s`);
+    return badges;
+  };
+  const formatIntelTooltip = (model: Partial<CustomModelEntry>): string => {
+    const info = matchLiveIntel(model);
+    const parts: string[] = [];
+    if (info.isFree) parts.push('Price: Free');
+    else if (info.promptPer1M !== undefined && info.completionPer1M !== undefined)
+      parts.push(`Price: $${fmtUsd(info.promptPer1M)}/M in · $${fmtUsd(info.completionPer1M)}/M out`);
+    else if (info.aaBlendedPrice !== undefined) parts.push(`Blended price: ~$${fmtUsd(info.aaBlendedPrice)}/M`);
+    if (info.intelligenceIndex !== undefined) parts.push(`AA Intelligence Index: ${info.intelligenceIndex}`);
+    if (info.outputSpeed !== undefined) parts.push(`Output speed: ${Math.round(info.outputSpeed)} tok/s`);
+    if (info.latency !== undefined) parts.push(`TTFT latency: ${info.latency}s`);
+    return parts.join(' | ');
+  };
+  const sortModelsByMode = (list: CustomModelEntry[], mode: SortMode): CustomModelEntry[] => {
+    return [...list].sort((a, b) => {
+      if (mode === 'provider') {
+        const p = providerShortLabel(a.provider).localeCompare(providerShortLabel(b.provider));
+        if (p !== 0) return p;
+      } else if (mode === 'intelligence') {
+        const ia = matchLiveIntel(a).intelligenceIndex ?? -1;
+        const ib = matchLiveIntel(b).intelligenceIndex ?? -1;
+        if (ib !== ia) return ib - ia;
+      } else if (mode === 'speed') {
+        const sa = matchLiveIntel(a).outputSpeed ?? -1;
+        const sb = matchLiveIntel(b).outputSpeed ?? -1;
+        if (sb !== sa) return sb - sa;
+      } else if (mode === 'latency') {
+        const la = matchLiveIntel(a).latency ?? 999999;
+        const lb = matchLiveIntel(b).latency ?? 999999;
+        if (la !== lb) return la - lb;
+      } else if (mode === 'price') {
+        const ia = matchLiveIntel(a);
+        const ib = matchLiveIntel(b);
+        const pa = ia.isFree ? 0 : ia.promptPer1M ?? ia.aaBlendedPrice ?? 999999;
+        const pb = ib.isFree ? 0 : ib.promptPer1M ?? ib.aaBlendedPrice ?? 999999;
+        if (pa !== pb) return pa - pb;
+      }
+      return (a.displayName || a.name).localeCompare(b.displayName || b.name);
+    });
+  };
+  const openProviderUsageWindow = async (providerId: string): Promise<void> => {
+    await refreshLiveIntel();
+    const preset = PROVIDERS.find((p) => p.id === providerId);
+    const url = liveIntel.usageUrls?.[providerId] || preset?.pricingUrl;
+    if (!url) {
+      const target = document.getElementById('agy-main-status');
+      if (target) setStatus(target, `No usage/quota URL configured for ${providerShortLabel(providerId)}.`, true);
+      return;
+    }
+    try {
+      const res = await storageAPI.openUsageWindow(url, `${providerShortLabel(providerId)} — Usage & Quotas`);
+      if (res && res.success === false) throw new Error(res.error || 'Could not open usage window.');
+    } catch {
+      window.open(url, `agy-usage-${providerId}`, 'width=460,height=640,right=16,bottom=16,scrollbars=yes,resizable=yes');
+    }
+  };
   let cancelModalOperation: (() => void) | undefined;
   const requireSuccess = (result: ActionResult): ActionResult => {
     if (!result?.success) throw new Error(result?.error || 'The operation could not be completed.');
     return result;
   };
-  function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
+  function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '', attrs?: Record<string, string>): HTMLElementTagNameMap[K] {
     const node = document.createElement(tag);
     node.className = className;
     if (text) node.textContent = text;
+    if (attrs) for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
     return node;
   }
   function setStatus(target: HTMLElement, text: string, error = false): void {
@@ -279,10 +586,40 @@ window.addEventListener('DOMContentLoaded', () => {
       #agy-modal-card{width:680px;max-width:100%;max-height:90vh;overflow:auto;background:#18181b;border:1px solid #414149;border-radius:12px;padding:24px;box-shadow:0 24px 80px #0008}
       .agy-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.agy-discovery{max-height:240px;overflow:auto;margin:12px 0}
       .agy-choice{display:flex;gap:10px;align-items:center;padding:7px 0;overflow-wrap:anywhere}.agy-choice span{min-width:0}
+      .agy-thinking-pills{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.agy-thinking-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #414149;border-radius:999px;background:#25252a;cursor:pointer;font-size:12px}.agy-thinking-level-row{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
       #agy-modal-overlay details{border:1px solid #303036;border-radius:8px;margin:12px 0;padding:12px}#agy-modal-overlay summary{cursor:pointer;margin-bottom:10px;font-weight:500}
       .agy-fleet{margin:18px 0;border:1px solid #303036;border-radius:10px;padding:14px;min-width:0}.agy-fleet-table{width:100%;border-collapse:separate;border-spacing:0 12px;text-align:left;table-layout:fixed}.agy-fleet-table td{padding:0}.agy-fleet-card{background:#202024;border:1px solid #3f3f46;border-radius:10px;padding:16px;min-width:0}.agy-fleet-card-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.agy-fleet-card-header .agy-actions{margin:0}.agy-fleet-label{font-size:14px;font-weight:600;overflow-wrap:anywhere}.agy-fleet-pools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin-top:14px}.agy-fleet-pool{border:1px solid #303036;border-radius:8px;padding:12px;background:#18181b;min-width:0}.agy-fleet-pool .agy-actions{margin-bottom:0}.agy-fleet-account-state{margin-top:5px}.agy-pool-badge{display:inline-block;padding:2px 6px;border-radius:5px;background:#27272c;color:#a1a1aa;font-size:11px}.agy-pool-preferred,.agy-plan-pro{color:#86efac}.agy-pool-disabled{color:#fca5a5}.agy-fleet-quotas{display:grid;gap:10px;margin:12px 0}.agy-quota-group{display:grid;gap:8px}.agy-quota-group-title{font-size:11px;font-weight:600;color:#d4d4d8}.agy-quota-bucket{min-width:0}.agy-quota-heading{display:flex;justify-content:space-between;gap:8px;font-size:12px;flex-wrap:wrap}.agy-quota-bucket progress{display:block;width:100%;height:7px;margin:5px 0;accent-color:#86efac}.agy-quota-bucket[data-exhausted="true"] progress{accent-color:#f87171}.agy-quota-bucket[data-exhausted="true"] .agy-quota-value{color:#fca5a5}.agy-quota-reset{font-size:11px;color:#a1a1aa}.agy-fleet-fallback{display:flex;align-items:center;gap:8px;font-size:12px}.agy-fleet-fallback input{width:auto!important;accent-color:#86efac}.agy-fleet-details[hidden]{display:none}
       #agy-fleet-target-pool{font:inherit;color:#fafafa;background:#25252a;border:1px solid #414149;border-radius:6px;padding:6px;max-width:240px}#agy-fleet-target-pool option{background:#25252a;color:#fafafa}
-      .agy-model-search-box{padding:6px 8px}.agy-model-search-input{box-sizing:border-box;width:100%;font:inherit;color:inherit;background:transparent;border:1px solid #52525b;border-radius:5px;padding:6px}.agy-model-no-results{padding:8px;color:#a1a1aa;font-size:12px}
+      .agy-model-search-box{padding:6px 8px 4px;border-bottom:1px solid rgba(255,255,255,0.06);margin-bottom:4px}.agy-model-search-input{box-sizing:border-box;width:100%;font:inherit;font-size:12px;color:#f4f4f5;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:6px;padding:5px 8px;outline:none}.agy-model-search-input:focus{border-color:rgba(167,139,250,0.6)}.agy-model-no-results{padding:8px;color:#a1a1aa;font-size:12px}
+      .agy-picker-controls{display:flex;gap:5px;align-items:center;margin-top:5px;font-size:11px}
+      .agy-picker-select{flex:1;min-width:0;font:inherit;font-size:11px;color:#d4d4d8;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.09);border-radius:5px;padding:3px 6px;cursor:pointer}
+      .agy-picker-select option{background:#18181b;color:#f4f4f5}
+      .agy-picker-btn{font:inherit;font-size:11px;color:#d4d4d8;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.09);border-radius:5px;padding:3px 7px;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s}
+      .agy-picker-btn:hover{background:rgba(255,255,255,0.1);color:#fff}
+      .agy-picker-icon-btn{font:inherit;font-size:11px;color:#a1a1aa;background:transparent;border:none;border-radius:4px;padding:2px 5px;cursor:pointer;opacity:.7;transition:opacity .12s,background .12s,color .12s}
+      .agy-picker-icon-btn:hover{opacity:1;background:rgba(255,255,255,0.1);color:#fff}
+      .agy-other-models-item{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:4px;padding:6px 10px;border:none;border-top:1px solid rgba(255,255,255,0.07);border-radius:6px;background:transparent;color:#e4e4e7;font:inherit;font-size:12px;cursor:pointer;text-align:left;transition:background .12s}
+      .agy-other-models-item:hover,.agy-other-models-item[data-active="true"]{background:rgba(255,255,255,0.07)}
+      .agy-flyout-panel{position:fixed;z-index:2147483646;min-width:210px;max-width:400px;max-height:min(420px,calc(100vh - 28px));overflow-y:auto;background:rgba(20,20,23,0.97);backdrop-filter:blur(12px);color:#e4e4e7;border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:4px;box-shadow:0 16px 40px rgba(0,0,0,0.65);font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;scrollbar-width:thin;scrollbar-color:#3f3f46 transparent}
+      .agy-flyout-panel.agy-thinking-flyout{min-width:128px;max-width:170px}
+      .agy-flyout-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:6px 9px;border:none;border-radius:6px;background:transparent;color:#e4e4e7;font:inherit;cursor:pointer;text-align:left;transition:background .1s}
+      .agy-flyout-row:hover,.agy-flyout-row[data-active="true"]{background:rgba(255,255,255,0.08)}
+      .agy-flyout-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#f4f4f5}
+      .agy-flyout-count{color:#71717a;font-size:11px;margin-left:4px}
+      .agy-flyout-chevron{color:#71717a;font-size:11px;flex-shrink:0}
+      .agy-flyout-badges{display:inline-flex;gap:4px;align-items:center;flex-shrink:0;font-variant-numeric:tabular-nums}
+      .agy-badge{display:inline-block;padding:1px 5px;border-radius:4px;font-size:10px;line-height:1.35;background:rgba(255,255,255,0.05);color:#a1a1aa;border:1px solid rgba(255,255,255,0.08);white-space:nowrap}
+      .agy-badge-free{color:#86efac;border-color:rgba(34,197,94,0.3);background:rgba(20,83,45,0.35)}
+      .agy-badge-iq{color:#c4b5fd;border-color:rgba(139,92,246,0.3);background:rgba(76,29,149,0.35)}
+      .agy-badge-speed{color:#93c5fd;border-color:rgba(59,130,246,0.3);background:rgba(30,58,138,0.35)}
+      #agy-custom-models-section a,#agy-modal-overlay a{color:#93c5fd;text-decoration:underline}
+      #agy-custom-models-section a:hover,#agy-modal-overlay a:hover{color:#bfdbfe}
+      #agy-models-toolbar .agy-field{margin-bottom:0;flex-direction:row;align-items:center;gap:6px}
+      #agy-models-toolbar .agy-field select{width:auto}
+      .agy-hierarchical-wrap{position:relative;display:inline-block}
+      .agy-limits-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px}
+      .agy-limits-card{border:1px solid #303036;border-radius:8px;padding:10px;background:#202024;display:grid;gap:6px}
+      .agy-limits-saved{font-size:11px;color:#86efac}
       @media(max-width:600px){.agy-grid{grid-template-columns:1fr}#agy-modal-card{padding:16px}.agy-row .agy-actions{width:100%}}
     `;
     document.head.append(style);
@@ -830,7 +1167,7 @@ window.addEventListener('DOMContentLoaded', () => {
   let fleetError = '';
   let fleetCollapsed = false;
   let fleetTargetPool = '';
-  try { fleetCollapsed = localStorage.getItem('agy_google_fleet_collapsed') === 'true'; } catch {}
+  try { fleetCollapsed = readLocal('agy_google_fleet_collapsed') === 'true'; } catch {}
   let fleetRefreshing = false;
   let fleetTimer: ReturnType<typeof setInterval> | undefined;
   function fleetMembers(models: CustomModelEntry[]) {
@@ -1081,7 +1418,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const header = element('div', 'agy-toolbar');
     const collapse = button(`${fleetCollapsed ? '▸' : '▾'} Google account fleet · ${rows.length} account${rows.length === 1 ? '' : 's'}`, () => {
       fleetCollapsed = !fleetCollapsed;
-      try { localStorage.setItem('agy_google_fleet_collapsed', String(fleetCollapsed)); } catch {}
+      try { writeLocal('agy_google_fleet_collapsed', String(fleetCollapsed)); } catch {}
       renderGoogleFleet();
       document.getElementById('agy-fleet-collapse')?.focus({ preventScroll: true });
     });
@@ -1209,23 +1546,516 @@ window.addEventListener('DOMContentLoaded', () => {
     restoreScroll();
   }
 
+  const STANDARD_THINKING_LEVELS: ReadonlyArray<{ suffix: string; displayName: string }> = [
+    { suffix: 'none', displayName: 'Off' },
+    { suffix: 'minimal', displayName: 'Minimal' },
+    { suffix: 'low', displayName: 'Low' },
+    { suffix: 'medium', displayName: 'Medium' },
+    { suffix: 'high', displayName: 'High' },
+    { suffix: 'xhigh', displayName: 'XHigh' },
+    { suffix: 'max', displayName: 'Max' },
+  ];
+
+  function createThinkingLevelsEditor(
+    initialLevels: Array<{ suffix: string; displayName: string }> | undefined,
+    statusTarget: HTMLElement,
+  ) {
+    const container = element('div');
+    const title = element('label', '', 'Picker thinking levels (grouped dropdown)');
+    const presetRow = element('div', 'agy-actions');
+    const pills = element('div', 'agy-thinking-pills');
+    const list = element('div', 'agy-thinking-levels-list');
+    const checks = new Map<string, HTMLInputElement>();
+    const initial = Array.isArray(initialLevels) ? initialLevels : [];
+    const customRows: Array<{ suffix: string; displayName: string }> = [];
+    const checkedStandard = new Set<string>();
+    for (const level of initial) {
+      const key = String(level?.suffix || '').trim().toLowerCase();
+      const standard = STANDARD_THINKING_LEVELS.find((item) => item.suffix === key);
+      if (standard && level.displayName === standard.displayName) checkedStandard.add(key);
+      else if (key && level.displayName) customRows.push({ suffix: level.suffix, displayName: level.displayName });
+    }
+    // Default to all standard levels if none configured
+    if (initial.length === 0 && checkedStandard.size === 0) {
+      for (const standard of STANDARD_THINKING_LEVELS) checkedStandard.add(standard.suffix);
+    }
+    for (const standard of STANDARD_THINKING_LEVELS) {
+      const label = element('label', 'agy-thinking-pill');
+      const box = element('input');
+      box.type = 'checkbox';
+      box.checked = checkedStandard.has(standard.suffix);
+      box.dataset.thinkingSuffix = standard.suffix;
+      checks.set(standard.suffix, box);
+      label.append(box, element('span', '', standard.displayName));
+      pills.append(label);
+    }
+    const setStandard = (suffixes: string[]) => {
+      const wanted = new Set(suffixes);
+      for (const [suffix, box] of checks) box.checked = wanted.has(suffix);
+    };
+    presetRow.append(
+      button('Low / Med / High', () => setStandard(['low', 'medium', 'high']), statusTarget),
+      button('Low / Med / High / XHigh', () => setStandard(['low', 'medium', 'high', 'xhigh']), statusTarget),
+      button('All levels', () => setStandard(STANDARD_THINKING_LEVELS.map((l) => l.suffix)), statusTarget),
+      button('Clear', () => {
+        setStandard([]);
+        list.replaceChildren();
+      }, statusTarget),
+    );
+    let customRowSeq = 0;
+    const appendCustomRow = (suffixValue = '', displayValue = '') => {
+      const row = element('div', 'agy-thinking-level-row');
+      const index = customRowSeq++;
+      const suffix = field(row, 'Suffix', index ? `agy-thinking-suffix-${index}` : 'agy-thinking-suffix', suffixValue, 'text');
+      suffix.placeholder = 'e.g., low, medium, high';
+      const displayName = field(
+        row,
+        'Display name',
+        index ? `agy-thinking-display-${index}` : 'agy-thinking-display',
+        displayValue,
+        'text',
+      );
+      displayName.placeholder = 'e.g., Low, Medium, High';
+      row.append(button('Remove', () => row.remove(), statusTarget));
+      list.append(row);
+    };
+    for (const row of customRows) appendCustomRow(row.suffix, row.displayName);
+    container.append(
+      title,
+      pills,
+      presetRow,
+      list,
+      button('Add thinking level', () => appendCustomRow(), statusTarget),
+      element(
+        'p',
+        'agy-muted',
+        'Select 2+ levels to group them under one entry in Antigravity’s model picker with a native effort submenu—without creating duplicate models.',
+      ),
+    );
+    const readLevels = (): Array<{ suffix: string; displayName: string }> | undefined => {
+      const result: Array<{ suffix: string; displayName: string }> = [];
+      const seen = new Set<string>();
+      for (const standard of STANDARD_THINKING_LEVELS) {
+        if (checks.get(standard.suffix)?.checked) {
+          seen.add(standard.suffix);
+          result.push({ suffix: standard.suffix, displayName: standard.displayName });
+        }
+      }
+      for (const row of list.querySelectorAll('.agy-thinking-level-row')) {
+        const suffixInput = row.querySelector('[id^="agy-thinking-suffix"]') as HTMLInputElement;
+        const displayInput = row.querySelector('[id^="agy-thinking-display"]') as HTMLInputElement;
+        const suffix = suffixInput?.value?.trim();
+        const displayName = displayInput?.value?.trim();
+        if (!suffix || !displayName) continue;
+        const key = suffix.toLowerCase();
+        const existingIndex = result.findIndex((item) => item.suffix.toLowerCase() === key);
+        if (existingIndex >= 0) result[existingIndex] = { suffix, displayName };
+        else if (!seen.has(key)) {
+          seen.add(key);
+          result.push({ suffix, displayName });
+        }
+      }
+      return result.length ? result : undefined;
+    };
+    return { element: container, list, readLevels, setStandard };
+  }
+
+  function openThinkingLevelsModal(model: CustomModelEntry): void {
+    const { body, status, close } = openModal(`Thinking levels · ${model.displayName || model.externalModelName || model.name}`);
+    const editor = createThinkingLevelsEditor(
+      model.supportedThinkingLevels?.length
+        ? model.supportedThinkingLevels
+        : [...STANDARD_THINKING_LEVELS],
+      status,
+    );
+    body.append(editor.element);
+    const actions = element('div', 'agy-actions');
+    actions.append(
+      button('Cancel', close, status),
+      button(
+        'Save thinking levels',
+        async () => {
+          const levels = editor.readLevels();
+          requireSuccess(
+            await storageAPI.saveCustomModel({
+              ...model,
+              supportedThinkingLevels: levels,
+            }),
+          );
+          await modelsChanged();
+          close();
+        },
+        status,
+        true,
+      ),
+    );
+    body.append(actions);
+  }
+
+  function renderHierarchicalMenu(content: DocumentFragment, groups: Map<string, CustomModelEntry[]>): void {
+    hierarchicalCleanup?.();
+    hierarchicalCleanup = undefined;
+
+    const providerModels = new Map<string, CustomModelEntry[]>();
+    for (const models of groups.values()) {
+      const key = models[0].provider;
+      providerModels.set(key, [...(providerModels.get(key) || []), ...models]);
+    }
+
+    const sortedProviders = Array.from(providerModels.entries()).sort((a, b) =>
+      providerShortLabel(a[0]).localeCompare(providerShortLabel(b[0])),
+    );
+
+    const wrap = element('div', 'agy-hierarchical-wrap');
+    const totalCount = sortedProviders.reduce((sum, [, models]) => sum + models.length, 0);
+    const otherModelsBtn = element('button', 'agy-btn agy-other-models-trigger', `Other Models (${totalCount}) ▼`);
+    otherModelsBtn.type = 'button';
+
+    const providerMenu = element('div', 'agy-provider-menu');
+    providerMenu.style.display = 'none';
+    providerMenu.style.position = 'absolute';
+    providerMenu.style.top = '100%';
+    providerMenu.style.left = '0';
+    providerMenu.style.minWidth = '220px';
+    providerMenu.style.background = 'var(--bg-secondary, #1e1e1e)';
+    providerMenu.style.border = '1px solid var(--border-color, #333)';
+    providerMenu.style.borderRadius = '6px';
+    providerMenu.style.boxShadow = '0 8px 24px rgba(0,0,0,0.45)';
+    providerMenu.style.zIndex = '1000';
+    providerMenu.style.padding = '4px';
+
+    let hoverTimeout: ReturnType<typeof setTimeout> | null = null;
+    let activeProviderBtn: HTMLButtonElement | null = null;
+    let activeModelMenu: HTMLElement | null = null;
+
+    const clearHoverTimeout = () => {
+      if (hoverTimeout) {
+        clearTimeout(hoverTimeout);
+        hoverTimeout = null;
+      }
+    };
+    const hideAll = () => {
+      clearHoverTimeout();
+      providerMenu.style.display = 'none';
+      if (activeModelMenu) {
+        activeModelMenu.style.display = 'none';
+        activeModelMenu = null;
+      }
+      if (activeProviderBtn) {
+        activeProviderBtn.style.background = 'transparent';
+        activeProviderBtn = null;
+      }
+    };
+    const showProviderMenu = () => {
+      clearHoverTimeout();
+      providerMenu.style.display = 'block';
+    };
+    const scheduleHide = () => {
+      clearHoverTimeout();
+      hoverTimeout = setTimeout(() => {
+        const hovered =
+          otherModelsBtn.matches(':hover') ||
+          providerMenu.matches(':hover') ||
+          Boolean(activeModelMenu?.matches(':hover'));
+        if (!hovered) hideAll();
+      }, 150);
+    };
+    const activateProvider = (providerBtn: HTMLButtonElement, modelMenu: HTMLElement) => {
+      clearHoverTimeout();
+      providerMenu.style.display = 'block';
+      if (activeModelMenu && activeModelMenu !== modelMenu) activeModelMenu.style.display = 'none';
+      if (activeProviderBtn && activeProviderBtn !== providerBtn) activeProviderBtn.style.background = 'transparent';
+      modelMenu.style.display = 'block';
+      providerBtn.style.background = 'var(--bg-tertiary, #2a2a2a)';
+      activeProviderBtn = providerBtn;
+      activeModelMenu = modelMenu;
+    };
+
+    for (const [providerName, models] of sortedProviders) {
+      const providerBtn = element('button', 'agy-provider-btn', `${providerShortLabel(providerName)} (${models.length}) ▶`);
+      providerBtn.type = 'button';
+      providerBtn.style.display = 'block';
+      providerBtn.style.width = '100%';
+      providerBtn.style.padding = '8px 12px';
+      providerBtn.style.textAlign = 'left';
+      providerBtn.style.background = 'transparent';
+      providerBtn.style.border = 'none';
+      providerBtn.style.color = 'var(--text-primary, #fff)';
+      providerBtn.style.cursor = 'pointer';
+      providerBtn.style.borderRadius = '4px';
+      providerBtn.style.fontSize = '13px';
+
+      const modelMenu = element('div', 'agy-model-submenu');
+      modelMenu.style.display = 'none';
+      modelMenu.style.position = 'absolute';
+      modelMenu.style.top = '0';
+      modelMenu.style.left = '100%';
+      modelMenu.style.minWidth = '280px';
+      modelMenu.style.maxHeight = '400px';
+      modelMenu.style.overflowY = 'auto';
+      modelMenu.style.background = 'var(--bg-secondary, #1e1e1e)';
+      modelMenu.style.border = '1px solid var(--border-color, #333)';
+      modelMenu.style.borderRadius = '6px';
+      modelMenu.style.padding = '4px';
+      modelMenu.style.boxShadow = '0 8px 24px rgba(0,0,0,0.45)';
+      providerMenu.appendChild(modelMenu);
+
+      for (const model of sortModelsByMode(models, sortMode)) {
+        const modelBtn = element('button', 'agy-flyout-row agy-model-btn');
+        modelBtn.type = 'button';
+        modelBtn.style.color = model.enabled === false ? 'var(--text-muted, #888)' : 'var(--text-primary, #fff)';
+        const cleanLabel = stripProviderPrefix(model.displayName || model.name, model.provider);
+        const nameSpan = element('span', 'agy-flyout-name', cleanLabel);
+        const badgesSpan = element('span', 'agy-flyout-badges');
+        for (const b of formatIntelBadges(model)) {
+          const cls =
+            b === 'Free'
+              ? 'agy-badge agy-badge-free'
+              : b.startsWith('IQ ')
+                ? 'agy-badge agy-badge-iq'
+                : b.endsWith('t/s')
+                  ? 'agy-badge agy-badge-speed'
+                  : 'agy-badge';
+          badgesSpan.append(element('span', cls, b));
+        }
+        modelBtn.append(nameSpan, badgesSpan);
+        const tooltip = formatIntelTooltip(model);
+        modelBtn.title = tooltip ? `${model.externalModelName} — ${tooltip}` : model.externalModelName;
+        modelBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          void openModelModal(model, 'edit');
+          hideAll();
+        });
+        modelMenu.appendChild(modelBtn);
+      }
+
+      providerBtn.addEventListener('mouseenter', () => activateProvider(providerBtn, modelMenu));
+      providerBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (activeModelMenu === modelMenu) {
+          modelMenu.style.display = 'none';
+          activeModelMenu = null;
+        } else {
+          activateProvider(providerBtn, modelMenu);
+        }
+      });
+      providerBtn.addEventListener('mouseleave', scheduleHide);
+      modelMenu.addEventListener('mouseenter', clearHoverTimeout);
+      modelMenu.addEventListener('mouseleave', scheduleHide);
+      providerMenu.appendChild(providerBtn);
+    }
+
+    otherModelsBtn.addEventListener('mouseenter', showProviderMenu);
+    otherModelsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (providerMenu.style.display === 'block') hideAll();
+      else showProviderMenu();
+    });
+    otherModelsBtn.addEventListener('mouseleave', scheduleHide);
+    providerMenu.addEventListener('mouseenter', showProviderMenu);
+    providerMenu.addEventListener('mouseleave', scheduleHide);
+
+    const onOutsideClick = (e: Event) => {
+      if (!wrap.isConnected) {
+        document.removeEventListener('click', onOutsideClick);
+        return;
+      }
+      if (!wrap.contains(e.target as Node)) hideAll();
+    };
+    document.addEventListener('click', onOutsideClick);
+    hierarchicalCleanup = () => {
+      clearHoverTimeout();
+      document.removeEventListener('click', onOutsideClick);
+    };
+
+    wrap.append(otherModelsBtn, providerMenu);
+    content.appendChild(wrap);
+  }
+
   async function renderCustomModelsList(): Promise<void> {
     const target = document.getElementById('agy-custom-models-content');
     if (!target) return;
     const version = ++renderVersion;
     try {
+      const hadIntel = liveIntel.fetchedAt > 0;
       const models = await storageAPI.getCustomModels();
       if (version !== renderVersion || !target.isConnected) return;
+      if (!hadIntel) {
+        void refreshLiveIntel().then((snap) => {
+          if (
+            (Object.keys(snap.openRouterById || {}).length > 0 || Object.keys(snap.aaBySlug || {}).length > 0) &&
+            version === renderVersion &&
+            target.isConnected
+          ) {
+            void renderCustomModelsList();
+          }
+        });
+      }
       const restoreScroll = captureScrollPosition(target);
       modelList = models;
       renderGoogleFleet();
       void refreshFleetQuotas();
       const content = document.createDocumentFragment();
+
+      // Toolbar with sort, status filter, live intel refresh, usage corner window, and view toggle
+      const toolbar = element('div', 'agy-toolbar');
+      const sortSelect = selectField(
+        toolbar,
+        'Sort by',
+        'agy-sort-models',
+        [
+          ['name', 'Name (A–Z)'],
+          ['provider', 'Provider'],
+          ['intelligence', 'Artificial Analysis Intelligence Index'],
+          ['speed', 'Artificial Analysis Speed (tok/s)'],
+          ['price', 'Price (Low–High)'],
+        ],
+        sortMode,
+      );
+      sortSelect.style.maxWidth = '260px';
+      sortSelect.addEventListener('change', () => {
+        const nextSort = sortSelect.value as SortMode;
+        sortMode = VALID_SORT_MODES.includes(nextSort) ? nextSort : 'name';
+        writeLocal('agy.pickerSort', sortMode);
+        void renderCustomModelsList();
+      });
+
+      const statusSelect = element('select', 'agy-picker-select');
+      statusSelect.id = 'agy-filter-status';
+      statusSelect.style.maxWidth = '130px';
+      statusSelect.setAttribute('aria-label', 'Filter models by status');
+      for (const [val, lbl] of [
+        ['all', 'All models'],
+        ['enabled', 'Enabled only'],
+        ['disabled', 'Disabled only'],
+      ]) {
+        const opt = element('option', '', lbl);
+        opt.value = val;
+        if (val === statusFilter) opt.selected = true;
+        statusSelect.append(opt);
+      }
+      statusSelect.addEventListener('change', () => {
+        statusFilter = (statusSelect.value as typeof statusFilter) || 'all';
+        void renderCustomModelsList();
+      });
+
+      const activeProviders = Array.from(new Set(models.map((m) => m.provider))).sort((a, b) =>
+        providerShortLabel(a).localeCompare(providerShortLabel(b)),
+      );
+      const usageOptions = activeProviders.length ? activeProviders : ['openrouter', 'nvidia', 'anthropic', 'openai', 'google'];
+      const usageProviderSelect = element('select', 'agy-picker-select');
+      usageProviderSelect.style.maxWidth = '160px';
+      usageProviderSelect.setAttribute('aria-label', 'Provider for usage window');
+      for (const pid of usageOptions) {
+        const opt = element('option', '', providerShortLabel(pid));
+        opt.value = pid;
+        usageProviderSelect.append(opt);
+      }
+      if (selectedUsageProvider && usageOptions.includes(selectedUsageProvider)) {
+        usageProviderSelect.value = selectedUsageProvider;
+      } else {
+        selectedUsageProvider = usageOptions[0] || 'openrouter';
+      }
+      usageProviderSelect.addEventListener('change', () => {
+        selectedUsageProvider = usageProviderSelect.value;
+      });
+      const usageBtn = button('Usage Window ↗', () => {
+        void openProviderUsageWindow(usageProviderSelect.value || 'openrouter');
+      });
+      usageBtn.title = 'Open selected provider usage/quota page in a small corner browser window';
+      const refreshIntelBtn = button('Refresh Intel', async () => {
+        await refreshLiveIntel(true);
+        await renderCustomModelsList();
+      });
+      refreshIntelBtn.title = liveIntel.fetchedAt
+        ? `Refresh OpenRouter pricing & Artificial Analysis benchmarks (last updated ${new Date(liveIntel.fetchedAt).toLocaleTimeString()})`
+        : 'Fetch live OpenRouter pricing & Artificial Analysis benchmarks';
+      // View mode toggle
+      const viewToggle = button(viewMode === 'list' ? 'Hierarchical' : 'List', () => {
+        viewMode = viewMode === 'list' ? 'hierarchical' : 'list';
+        writeLocal('agy.viewMode', viewMode);
+        void renderCustomModelsList();
+      });
+      viewToggle.title = 'Toggle between flat list and hierarchical provider menu';
+      toolbar.append(statusSelect, usageProviderSelect, usageBtn, refreshIntelBtn, viewToggle);
+      let toolbarHost = document.getElementById('agy-models-toolbar');
+      if (!toolbarHost) {
+        toolbarHost = element('div');
+        toolbarHost.id = 'agy-models-toolbar';
+        target.insertAdjacentElement('beforebegin', toolbarHost);
+      }
+      const toolbarFrag = document.createDocumentFragment();
+      toolbarFrag.append(toolbar);
+
+      // Usage limit setups per provider
+      const limitsDetails = element('details');
+      limitsDetails.open = limitsOpen;
+      limitsDetails.addEventListener('toggle', () => {
+        limitsOpen = limitsDetails.open;
+      });
+      limitsDetails.append(element('summary', '', 'Usage & Quota Limit Setups (per provider)'));
+      const limitsGrid = element('div', 'agy-limits-grid');
+      let savedLimits: Record<string, { dailyRequests?: number; monthlyBudgetUsd?: number }> = {};
+      try {
+        savedLimits = JSON.parse(readLocal('agy.usageLimits') || '{}');
+      } catch {
+        savedLimits = {};
+      }
+      for (const pid of activeProviders) {
+        const card = element('div', 'agy-limits-card');
+        const head = element('div', 'agy-group-heading');
+        head.append(
+          element('strong', '', providerShortLabel(pid)),
+          button('Open Usage ↗', () => void openProviderUsageWindow(pid)),
+        );
+        const cur = savedLimits[pid] || {};
+        const reqInput = element('input');
+        reqInput.type = 'number';
+        reqInput.min = '0';
+        reqInput.placeholder = 'Daily req limit (e.g. 50)';
+        reqInput.value = cur.dailyRequests !== undefined ? String(cur.dailyRequests) : '';
+        const budgetInput = element('input');
+        budgetInput.type = 'number';
+        budgetInput.min = '0';
+        budgetInput.step = '0.5';
+        budgetInput.placeholder = 'Monthly $ cap (e.g. 10)';
+        budgetInput.value = cur.monthlyBudgetUsd !== undefined ? String(cur.monthlyBudgetUsd) : '';
+        const savedHint = element('div', 'agy-limits-saved');
+        const parseNonNegative = (raw: string): number | undefined => {
+          const trimmed = raw.trim();
+          if (!trimmed) return undefined;
+          const n = Number(trimmed);
+          return Number.isFinite(n) && n >= 0 ? n : undefined;
+        };
+        const saveLimits = () => {
+          const dailyRequests = parseNonNegative(reqInput.value);
+          const monthlyBudgetUsd = parseNonNegative(budgetInput.value);
+          if (dailyRequests === undefined && monthlyBudgetUsd === undefined) {
+            delete savedLimits[pid];
+          } else {
+            savedLimits[pid] = { dailyRequests, monthlyBudgetUsd };
+          }
+          writeLocal('agy.usageLimits', JSON.stringify(savedLimits));
+          savedHint.textContent = 'Saved';
+        };
+        reqInput.addEventListener('change', saveLimits);
+        budgetInput.addEventListener('change', saveLimits);
+        card.append(head, element('div', 'agy-muted', 'Daily requests / Monthly budget ($)'), reqInput, budgetInput, savedHint);
+        limitsGrid.append(card);
+      }
+      if (activeProviders.length) {
+        limitsDetails.append(limitsGrid);
+        toolbarFrag.append(limitsDetails);
+      }
+      toolbarHost.replaceChildren(toolbarFrag);
+
       const groups = new Map<string, CustomModelEntry[]>();
       for (const model of models) {
+        if (statusFilter === 'enabled' && model.enabled === false) continue;
+        if (statusFilter === 'disabled' && model.enabled !== false) continue;
         if (
           searchTerm &&
-          !`${model.displayName} ${model.name} ${model.externalModelName} ${model.provider}`
+          !`${model.displayName} ${model.name} ${model.externalModelName} ${model.provider} ${providerShortLabel(model.provider)}`
             .toLowerCase()
             .includes(searchTerm)
         )
@@ -1233,7 +2063,9 @@ window.addEventListener('DOMContentLoaded', () => {
         const key = `${model.provider}\n${model.apiUrl}`;
         groups.set(key, [...(groups.get(key) || []), model]);
       }
-      if (!groups.size)
+      if (!groups.size) {
+        hierarchicalCleanup?.();
+        hierarchicalCleanup = undefined;
         content.append(
           element(
             'p',
@@ -1243,108 +2075,129 @@ window.addEventListener('DOMContentLoaded', () => {
               : 'Add a provider model, discover a local server, or import a configuration to get started.',
           ),
         );
-      for (const models of groups.values()) {
-        const first = models[0];
-        const group = element('section', 'agy-group');
-        const header = element('div', 'agy-group-heading');
-        const heading = element('div');
-        heading.append(
-          element(
-            'h3',
-            '',
-            `${first.provider} · ${models.filter((model) => model.enabled !== false).length}/${models.length} enabled`,
-          ),
-          element('div', 'agy-muted', first.apiUrl),
-        );
-        const groupStatus = statusNode();
-        const actions = element('div', 'agy-actions');
-        actions.append(button('Discover models', () => openModelModal(first, 'discover'), groupStatus));
-        const allEnabled = models.every((model) => model.enabled !== false);
-        actions.append(
-          button(
-            allEnabled ? 'Disable group' : 'Enable group',
-            async () => {
-              for (const model of models)
-                requireSuccess(await storageAPI.saveCustomModel({ ...model, enabled: !allEnabled }));
-              await modelsChanged();
-            },
-            groupStatus,
-          ),
-        );
-        header.append(heading, actions);
-        group.append(header, groupStatus);
-        for (const model of models) {
-          const row = element('div', 'agy-row');
-          row.dataset.modelName = model.name;
-          row.dataset.enabled = String(model.enabled !== false);
-          const info = element('div', 'agy-row-info');
-          info.append(
-            element('strong', '', model.displayName || model.name),
-            element('div', 'agy-muted', model.externalModelName),
+      }
+      // Sort models within each group based on sortMode
+      const sortedGroupEntries = Array.from(groups.entries()).map(
+        ([key, groupModels]): [string, CustomModelEntry[]] => [key, sortModelsByMode(groupModels, sortMode)],
+      );
+      if (sortMode === 'provider') {
+        sortedGroupEntries.sort((a, b) => {
+          const pa = providerShortLabel(a[1][0].provider);
+          const pb = providerShortLabel(b[1][0].provider);
+          return pa.localeCompare(pb) || a[1][0].apiUrl.localeCompare(b[1][0].apiUrl);
+        });
+      }
+      const orderedGroups = new Map<string, CustomModelEntry[]>(sortedGroupEntries);
+
+      // Hierarchical view: "Other Models" menu with provider -> model hover
+      if (viewMode === 'hierarchical' && orderedGroups.size > 0) {
+        renderHierarchicalMenu(content, orderedGroups);
+      } else if (orderedGroups.size > 0) {
+        hierarchicalCleanup?.();
+        hierarchicalCleanup = undefined;
+        // List view (original grouped rendering)
+        for (const models of orderedGroups.values()) {
+          const first = models[0];
+          const group = element('section', 'agy-group');
+          const header = element('div', 'agy-group-heading');
+          const heading = element('div');
+          heading.append(
+            element(
+              'h3',
+              '',
+              `${first.provider} · ${models.filter((model) => model.enabled !== false).length}/${models.length} enabled`,
+            ),
+            element('div', 'agy-muted', first.apiUrl),
           );
-          if (model.nativePickerAvailable === false) info.append(element('div', 'agy-muted',
-            typeof model.nativePickerError === 'string' ? model.nativePickerError :
-              'Not currently available in the native model picker. Direct API access remains available.'));
-          const rowStatus = statusNode();
-          info.append(rowStatus);
+          const groupStatus = statusNode();
           const actions = element('div', 'agy-actions');
+          actions.append(button('Discover models', () => openModelModal(first, 'discover'), groupStatus));
+          const allEnabled = models.every((model) => model.enabled !== false);
           actions.append(
             button(
-              model.enabled === false ? 'Enable' : 'Disable',
+              allEnabled ? 'Disable group' : 'Enable group',
               async () => {
-                requireSuccess(await storageAPI.saveCustomModel({ ...model, enabled: model.enabled === false }));
-                await modelsChanged();
+                try {
+                  for (const model of models)
+                    requireSuccess(await storageAPI.saveCustomModel({ ...model, enabled: !allEnabled }));
+                } finally {
+                  await modelsChanged();
+                }
               },
-              rowStatus,
+              groupStatus,
             ),
-            button(
-              'Test',
-              async () => {
-                setStatus(rowStatus, 'Testing…');
-                const result = requireSuccess(await storageAPI.testModelConnection(model));
-                setStatus(rowStatus, result.message || 'Connection successful.');
-              },
-              rowStatus,
-            ),
-            button('Test generation', () => openGenerationTest(model), rowStatus),
-            button('Edit', () => openModelModal(model, 'edit'), rowStatus),
-            button('Duplicate', () => openModelModal(model, 'duplicate'), rowStatus),
-            ...(model.supportsThinking === false
-              ? []
-              : [
-                  button(
-                    'Effort variants',
-                    () => {
-                      const { body, status, close } = openModal('Create reasoning variants');
-                      body.append(
-                        element(
-                          'p',
-                          'agy-muted',
-                          'Creates three copies with low, medium and high reasoning effort. The provider must support reasoning. For Google and Anthropic formats the thinking budgets are 1,024 / 4,096 / 8,192 tokens; output limits increase if needed to fit the budget. Existing models and credentials are preserved.',
-                        ),
-                      );
-                      body.append(
-                        button(
-                          'Create three variants',
-                          async () => {
-                            requireSuccess(await ipcRenderer.invoke('storage:create-effort-variants', model.name));
-                            close();
-                            await modelsChanged();
-                          },
-                          status,
-                          true,
-                        ),
-                      );
-                    },
-                    rowStatus,
-                  ),
-                ]),
-            button('Delete', () => openDeleteModelModal(model), rowStatus),
           );
-          row.append(info, actions);
-          group.append(row);
+          header.append(heading, actions);
+          group.append(header, groupStatus);
+          for (const model of models) {
+            const row = element('div', 'agy-row');
+            row.dataset.modelName = model.name;
+            row.dataset.enabled = String(model.enabled !== false);
+            const info = element('div', 'agy-row-info');
+            // Show provider prefix in display name for clarity without double-prefixing
+            const prefixedDisplay = formatPrefixedDisplay(model);
+            info.append(
+              element('strong', '', prefixedDisplay),
+              element('div', 'agy-muted', model.externalModelName),
+            );
+            const intelBadges = formatIntelBadges(model);
+            if (intelBadges.length) {
+              const badgeRow = element('div', 'agy-flyout-badges');
+              badgeRow.style.marginTop = '4px';
+              const tooltip = formatIntelTooltip(model);
+              if (tooltip) badgeRow.title = tooltip;
+              for (const b of intelBadges) {
+                const cls = b === 'Free' ? 'agy-badge agy-badge-free' : b.startsWith('IQ ') ? 'agy-badge agy-badge-iq' : b.endsWith('t/s') ? 'agy-badge agy-badge-speed' : 'agy-badge';
+                badgeRow.append(element('span', cls, b));
+              }
+              info.append(badgeRow);
+            }
+            if (model.supportedThinkingLevels?.length) {
+              info.append(
+                element(
+                  'div',
+                  'agy-muted',
+                  `Picker thinking levels: ${model.supportedThinkingLevels.map((l) => l.displayName).join(' · ')}`,
+                ),
+              );
+            }
+            if (model.nativePickerAvailable === false) info.append(element('div', 'agy-muted',
+              typeof model.nativePickerError === 'string' ? model.nativePickerError :
+                'Not currently available in the native model picker. Direct API access remains available.'));
+            const rowStatus = statusNode();
+            info.append(rowStatus);
+            const actions = element('div', 'agy-actions');
+            actions.append(
+              button(
+                model.enabled === false ? 'Enable' : 'Disable',
+                async () => {
+                  requireSuccess(await storageAPI.saveCustomModel({ ...model, enabled: model.enabled === false }));
+                  await modelsChanged();
+                },
+                rowStatus,
+              ),
+              button(
+                'Test',
+                async () => {
+                  setStatus(rowStatus, 'Testing…');
+                  const result = requireSuccess(await storageAPI.testModelConnection(model));
+                  setStatus(rowStatus, result.message || 'Connection successful.');
+                },
+                rowStatus,
+              ),
+              button('Test generation', () => openGenerationTest(model), rowStatus),
+              button('Edit', () => openModelModal(model, 'edit'), rowStatus),
+              button('Duplicate', () => openModelModal(model, 'duplicate'), rowStatus),
+              ...(model.supportsThinking === false
+                ? []
+                : [button('Thinking levels', () => openThinkingLevelsModal(model), rowStatus)]),
+              button('Delete', () => openDeleteModelModal(model), rowStatus),
+            );
+            row.append(info, actions);
+            group.append(row);
+          }
+          content.append(group);
         }
-        content.append(group);
       }
       target.replaceChildren(content);
       restoreScroll();
@@ -1375,9 +2228,11 @@ window.addEventListener('DOMContentLoaded', () => {
           id: existing.provider,
           label: existing.provider,
           defaultUrl: existing.apiUrl,
-          apiFormat: existing.apiFormat || 'openai',
+          apiFormat: (existing.apiFormat || 'openai') as ApiFormat,
           keyRequired: false,
         });
+      // Sort providers alphabetically by label
+      providers.sort((a, b) => a.label.localeCompare(b.label));
       if (!providers.length) throw new Error('Provider presets are unavailable. Close this dialog and try again.');
       const provider = selectField(
         body,
@@ -1388,6 +2243,28 @@ window.addEventListener('DOMContentLoaded', () => {
       );
       const preset = () => providers.find((value) => value.id === provider.value) || providers[0];
       const apiUrl = field(body, 'API URL', 'agy-api-url', existing?.apiUrl || preset().defaultUrl, 'url');
+      // Provider info: pricing & benchmarks links
+      const providerInfo = element('div', 'agy-muted');
+      const updateProviderInfo = () => {
+        const p = preset();
+        const links: HTMLElement[] = [];
+        if (p.pricingUrl) links.push(element('a', '', 'Pricing', { href: p.pricingUrl, target: '_blank', rel: 'noopener' }));
+        if (p.benchmarkUrl) links.push(element('a', '', 'Benchmarks (Artificial Analysis)', { href: p.benchmarkUrl, target: '_blank', rel: 'noopener' }));
+        if (liveIntel.usageUrls?.[p.id] || p.pricingUrl) {
+          const uLink = element('button', 'agy-picker-btn', 'Usage & Quotas ↗');
+          uLink.type = 'button';
+          uLink.addEventListener('click', () => void openProviderUsageWindow(p.id));
+          links.push(uLink);
+        }
+        if (p.category) links.unshift(element('span', '', `Category: ${p.category}`));
+        providerInfo.replaceChildren(...links.flatMap((link, i) => (i ? [element('span', '', ' · '), link] : [link])));
+      };
+      providerInfo.id = 'agy-provider-info';
+      providerInfo.style.marginBottom = '8px';
+      providerInfo.style.fontSize = '12px';
+      updateProviderInfo();
+      provider.addEventListener('change', updateProviderInfo);
+      body.append(providerInfo);
       const workersHint = element(
         'p',
         'agy-muted',
@@ -1561,6 +2438,9 @@ window.addEventListener('DOMContentLoaded', () => {
           'Only recognized IDE continuation summaries use this effort. Choose low for faster summaries, or none if your model supports disabling reasoning. Normal chat keeps its settings.',
         ),
       );
+      // Native thinking levels for model picker dropdown (replaces duplicate effort-variant entries)
+      const thinkingLevelsEditor = createThinkingLevelsEditor(existing?.supportedThinkingLevels, status);
+      advancedGrid.append(thinkingLevelsEditor.element);
       const maxOutput = field(
         advancedGrid,
         'Maximum output tokens',
@@ -1800,10 +2680,13 @@ window.addEventListener('DOMContentLoaded', () => {
         const customHeaders = readJson(headers, 'Custom headers');
         if (customHeaders && Object.values(customHeaders).some((value) => typeof value !== 'string'))
           throw new Error('Custom header values must be strings.');
+        // Prefix model name with provider to avoid collisions across endpoints
+        const providerPrefix = provider.value;
+        const prefixedName = localName || name.value.trim() || uniqueName(`models/${providerPrefix}/${id}`);
         return {
           ...(mode === 'edit' && existing ? existing : {}),
           ...connection(),
-          name: localName || name.value.trim() || uniqueName(`models/${provider.value}/${id}`),
+          name: prefixedName,
           provider: provider.value,
           apiUrl: apiUrl.value.trim(),
           apiKey: keylessOpencode() ? 'none' : apiKey.value.trim() || 'none',
@@ -1854,6 +2737,8 @@ window.addEventListener('DOMContentLoaded', () => {
                   cooldownMs: readNumber(breakerCooldown, 'Cooldown', 1),
                 }
               : undefined,
+          // Native thinking levels for model picker dropdown
+          supportedThinkingLevels: thinkingLevelsEditor.readLevels(),
           ...(existing?.name && mode === 'edit'
             ? { originalName: existing.name }
             : existing?.name
@@ -1906,14 +2791,32 @@ window.addEventListener('DOMContentLoaded', () => {
             else selected.delete(model.id);
             count.textContent = `${visible.length} of ${choices.length} models · ${selected.size} selected`;
           });
+          const choiceDisplay = formatPrefixedDisplay({
+            provider: provider.value,
+            displayName: model.displayName || model.id,
+            name: model.id,
+          });
           label.append(
             checkbox,
             element(
               'span',
               '',
-              model.displayName && model.displayName !== model.id ? `${model.displayName} · ${model.id}` : model.id,
+              model.displayName && model.displayName !== model.id ? `${choiceDisplay} · ${model.id}` : choiceDisplay,
             ),
           );
+          const choiceBadges = formatIntelBadges({
+            provider: provider.value,
+            externalModelName: model.id,
+            displayName: model.displayName || model.id,
+          });
+          if (choiceBadges.length) {
+            const badgesSpan = element('span', 'agy-flyout-badges');
+            for (const b of choiceBadges) {
+              const cls = b === 'Free' ? 'agy-badge agy-badge-free' : b.startsWith('IQ ') ? 'agy-badge agy-badge-iq' : b.endsWith('t/s') ? 'agy-badge agy-badge-speed' : 'agy-badge';
+              badgesSpan.append(element('span', cls, b));
+            }
+            label.append(badgesSpan);
+          }
           discovery.append(label);
         }
       }
@@ -1974,38 +2877,50 @@ window.addEventListener('DOMContentLoaded', () => {
           async () => {
             if (!selected.size) throw new Error('Select at least one model from the fetched list.');
             let saved = 0;
-            for (const choice of choices.filter((model) => selected.has(model.id))) {
-              const prior = modelList.find(
-                (model) =>
-                  model.provider === provider.value &&
-                  model.apiUrl === apiUrl.value.trim() &&
-                  model.externalModelName === choice.id,
-              );
-              const config = modelConfig(
-                choice.id,
-                choice.displayName || choice.id,
-                prior?.name || uniqueName(`models/${provider.value}/${choice.id}`),
-              );
-              // Prefer explicit form overrides; otherwise retain the catalog's advertised limits/capabilities.
-              for (const key of ['contextWindow', 'maxOutputTokens', 'supportsVision', 'supportsThinking'] as const) {
-                if (config[key] === undefined && choice[key] !== undefined) config[key] = choice[key];
+            const usedNames = new Set(modelList.map((m) => m.name));
+            const nextUnique = (base: string): string => {
+              let candidate = base;
+              let idx = 2;
+              while (usedNames.has(candidate)) candidate = `${base}-${idx++}`;
+              usedNames.add(candidate);
+              return candidate;
+            };
+            try {
+              for (const choice of choices.filter((model) => selected.has(model.id))) {
+                const prior = modelList.find(
+                  (model) =>
+                    model.provider === provider.value &&
+                    model.apiUrl === apiUrl.value.trim() &&
+                    model.externalModelName === choice.id,
+                );
+                const config = modelConfig(
+                  choice.id,
+                  choice.displayName || choice.id,
+                  prior?.name || nextUnique(`models/${provider.value}/${choice.id}`),
+                );
+                // Prefer explicit form overrides; otherwise retain the catalog's advertised limits/capabilities.
+                for (const key of ['contextWindow', 'maxOutputTokens', 'supportsVision', 'supportsThinking'] as const) {
+                  if (config[key] === undefined && choice[key] !== undefined) config[key] = choice[key];
+                }
+                if (config.supportsThinking === false) delete config.supportedThinkingLevels;
+                if (
+                  typeof config.contextWindow === 'number' &&
+                  typeof config.maxOutputTokens === 'number' &&
+                  config.maxOutputTokens >= config.contextWindow &&
+                  !maxOutput.value.trim()
+                ) {
+                  config.maxOutputTokens = config.contextWindow > 1 ? config.contextWindow - 1 : undefined;
+                }
+                delete config.originalName;
+                if (prior) config.originalName = prior.name;
+                else if (existing?.name) config.copyFrom = existing.name;
+                requireSuccess(await storageAPI.saveCustomModel(config));
+                saved++;
               }
-              if (
-                typeof config.contextWindow === 'number' &&
-                typeof config.maxOutputTokens === 'number' &&
-                config.maxOutputTokens >= config.contextWindow &&
-                !maxOutput.value.trim()
-              ) {
-                config.maxOutputTokens = config.contextWindow > 1 ? config.contextWindow - 1 : undefined;
-              }
-              delete config.originalName;
-              if (prior) config.originalName = prior.name;
-              else if (existing?.name) config.copyFrom = existing.name;
-              requireSuccess(await storageAPI.saveCustomModel(config));
-              saved++;
+            } finally {
+              if (saved > 0) await modelsChanged();
             }
-            await modelsChanged();
-            setStatus(status, `Saved ${saved} models.`);
+            setStatus(status, `Saved ${saved} model${saved === 1 ? '' : 's'}.`);
           },
           status,
         ),
@@ -2447,16 +3362,108 @@ window.addEventListener('DOMContentLoaded', () => {
     input.type = 'search';
     input.placeholder = 'Search models…';
     input.setAttribute('aria-label', 'Search models');
+    const controls = element('div', 'agy-picker-controls');
+    const sortSelect = element('select', 'agy-picker-select');
+    sortSelect.setAttribute('aria-label', 'Sort models');
+    const pickerSortValue = sortMode === 'provider' ? 'name' : sortMode;
+    for (const [val, lbl] of [
+      ['name', 'Sort: Name'],
+      ['intelligence', 'Sort: AA Intelligence'],
+      ['speed', 'Sort: Speed (tok/s)'],
+      ['latency', 'Sort: Latency (TTFT)'],
+      ['price', 'Sort: Price (Low→High)'],
+    ]) {
+      const opt = element('option', '', lbl);
+      opt.value = val;
+      if (val === pickerSortValue) opt.selected = true;
+      sortSelect.append(opt);
+    }
+    const usageQuickBtn = element('button', 'agy-picker-btn', 'Usage ↗');
+    usageQuickBtn.type = 'button';
+    usageQuickBtn.title = 'Open provider usage/quota in small corner window';
+    controls.append(sortSelect, usageQuickBtn);
     const empty = element('div', 'agy-model-no-results', 'No matching models');
     empty.hidden = true;
-    box.append(input);
+    box.append(input, controls);
     const header = Array.from(menu.querySelectorAll<HTMLElement>('*')).find((node) => !node.children.length && node.textContent?.trim() === 'Model');
     (header || menu).insertAdjacentElement(header ? 'afterend' : 'afterbegin', box);
     box.after(empty);
+
+    const otherBtn = element('button', 'agy-other-models-item');
+    otherBtn.type = 'button';
+    otherBtn.hidden = true;
+    otherBtn.setAttribute('aria-haspopup', 'menu');
+    otherBtn.setAttribute('aria-expanded', 'false');
+    const otherLabel = element('span', '', 'Other Models');
+    const otherArrow = element('span', 'agy-flyout-chevron', '›');
+    otherBtn.append(otherLabel, otherArrow);
+    const viewUsageNode = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="option"], button'))
+      .find((node) => /^View\s+Usage$/i.test(node.textContent?.trim() || ''));
+    if (viewUsageNode) viewUsageNode.insertAdjacentElement('beforebegin', otherBtn);
+    else menu.append(otherBtn);
+
+    const providerFlyout = element('div', 'agy-flyout-panel');
+    providerFlyout.setAttribute('role', 'menu');
+    providerFlyout.hidden = true;
+    const modelFlyout = element('div', 'agy-flyout-panel');
+    modelFlyout.setAttribute('role', 'menu');
+    modelFlyout.hidden = true;
+    const thinkingFlyout = element('div', 'agy-flyout-panel agy-thinking-flyout');
+    thinkingFlyout.setAttribute('role', 'menu');
+    thinkingFlyout.hidden = true;
+    document.body.append(providerFlyout, modelFlyout, thinkingFlyout);
+
+    let flyoutHideTimer: ReturnType<typeof setTimeout> | undefined;
+    let activeProviderId: string | undefined;
+    let lastFlyoutSig = '';
+    const clearFlyoutTimer = () => {
+      if (flyoutHideTimer) { clearTimeout(flyoutHideTimer); flyoutHideTimer = undefined; }
+    };
+    const hideFlyouts = () => {
+      clearFlyoutTimer();
+      if (!providerFlyout.hidden) providerFlyout.hidden = true;
+      if (!modelFlyout.hidden) modelFlyout.hidden = true;
+      if (!thinkingFlyout.hidden) thinkingFlyout.hidden = true;
+      otherBtn.removeAttribute('data-active');
+      otherBtn.setAttribute('aria-expanded', 'false');
+      activeProviderId = undefined;
+    };
+    const scheduleHideFlyouts = () => {
+      clearFlyoutTimer();
+      flyoutHideTimer = setTimeout(() => {
+        if (
+          !otherBtn.matches(':hover') &&
+          !providerFlyout.matches(':hover') &&
+          !modelFlyout.matches(':hover') &&
+          !thinkingFlyout.matches(':hover')
+        ) {
+          hideFlyouts();
+        }
+      }, 150);
+    };
+    const positionFlyout = (panel: HTMLElement, anchor: HTMLElement) => {
+      const rect = anchor.getBoundingClientRect();
+      const pad = 12;
+      const maxH = Math.max(160, Math.min(420, window.innerHeight - pad * 2));
+      panel.style.maxHeight = `${maxH}px`;
+      const measured = panel.getBoundingClientRect();
+      const panelWidth = Math.max(measured.width || panel.offsetWidth || 260, 140);
+      const panelHeight = Math.min(measured.height || panel.scrollHeight || 280, maxH);
+      const maxTop = Math.max(pad, window.innerHeight - panelHeight - pad);
+      panel.style.top = `${Math.max(pad, Math.min(rect.top, maxTop))}px`;
+      const rightSpace = window.innerWidth - rect.right - pad;
+      if (rightSpace >= panelWidth) {
+        panel.style.left = `${rect.right + 4}px`;
+      } else {
+        panel.style.left = `${Math.max(pad, rect.left - panelWidth - 4)}px`;
+      }
+    };
+
     const displays = new Map<HTMLElement, { value: string; priority: string }>();
     const items = () => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="option"], button'))
       .filter((node) => !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
-        !node.closest('.agy-model-search-box') && !/^View\s+Usage/i.test(node.textContent?.trim() || ''));
+        !node.closest('.agy-model-search-box') && !node.classList.contains('agy-other-models-item') &&
+        !/^View\s+Usage/i.test(node.textContent?.trim() || ''));
     const restore = (node: HTMLElement) => {
       const old = displays.get(node);
       if (!old) return;
@@ -2464,21 +3471,290 @@ window.addEventListener('DOMContentLoaded', () => {
       else node.style.removeProperty('display');
       displays.delete(node);
     };
+    const hideNode = (node: HTMLElement) => {
+      if (!displays.has(node)) {
+        displays.set(node, { value: node.style.getPropertyValue('display'), priority: node.style.getPropertyPriority('display') });
+        node.style.setProperty('display', 'none', 'important');
+      }
+    };
+
+    const matchCustomModel = (node: HTMLElement, customModels: CustomModelEntry[]) => {
+      const text = (node.textContent || '').trim();
+      if (!text) return undefined;
+      const sortedByLen = [...customModels].sort(
+        (a, b) => (b.displayName || b.name || '').length - (a.displayName || a.name || '').length,
+      );
+      const suffixRe = /^(?:$|[\s\u00a0]|(?:Off|Minimal|Low|Medium|High|XHigh|Max|New)\b)/i;
+      return sortedByLen.find((m) => {
+        const label = (m.displayName || m.name || '').trim();
+        if (!label) return false;
+        if (text === label) return true;
+        if (text.startsWith(label)) return suffixRe.test(text.slice(label.length));
+        const ext = (m.externalModelName || '').trim();
+        if (ext && text.startsWith(ext)) return suffixRe.test(text.slice(ext.length));
+        return false;
+      });
+    };
+
+    let groupedByProvider = new Map<string, Array<{ model: CustomModelEntry; node: HTMLElement }>>();
+
+    const selectModelWithThinkingLevel = (node: HTMLElement, levelLabel: string) => {
+      hideFlyouts();
+      restore(node);
+      node.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+      node.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+      node.focus();
+      setTimeout(() => {
+        const subMenus = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-radix-menu-sub-content], [data-radix-dropdown-menu-sub-content]'),
+        ).filter((el) => pickerVisible(el));
+        for (const sub of subMenus) {
+          const target = Array.from(
+            sub.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="option"], button'),
+          ).find((el) => (el.textContent || '').trim().toLowerCase() === levelLabel.toLowerCase());
+          if (target) {
+            target.click();
+            return;
+          }
+        }
+        node.click();
+      }, 60);
+    };
+
+    const renderThinkingFlyout = (model: CustomModelEntry, node: HTMLElement, anchor: HTMLElement) => {
+      const levels = model.supportedThinkingLevels || [];
+      if (!levels.length) {
+        thinkingFlyout.hidden = true;
+        return;
+      }
+      thinkingFlyout.replaceChildren();
+      for (const lvl of levels) {
+        const btn = element('button', 'agy-flyout-row');
+        btn.type = 'button';
+        btn.append(element('span', 'agy-flyout-name', lvl.displayName));
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectModelWithThinkingLevel(node, lvl.displayName);
+        });
+        thinkingFlyout.append(btn);
+      }
+      thinkingFlyout.hidden = false;
+      positionFlyout(thinkingFlyout, anchor);
+    };
+
+    const renderModelFlyout = (providerId: string, anchor: HTMLElement) => {
+      activeProviderId = providerId;
+      thinkingFlyout.hidden = true;
+      const entries = groupedByProvider.get(providerId) || [];
+      const order = sortModelsByMode(entries.map((e) => e.model), sortMode);
+      const remaining = [...entries];
+      const sortedEntries: Array<{ model: CustomModelEntry; node: HTMLElement }> = [];
+      for (const model of order) {
+        const idx = remaining.findIndex((entry) => entry.model === model);
+        if (idx >= 0) sortedEntries.push(remaining.splice(idx, 1)[0]);
+      }
+      const countsByModel = new Map<CustomModelEntry, number>();
+      for (const entry of sortedEntries) {
+        countsByModel.set(entry.model, (countsByModel.get(entry.model) || 0) + 1);
+      }
+      modelFlyout.replaceChildren();
+      for (const { model, node } of sortedEntries) {
+        const row = element('button', 'agy-flyout-row');
+        row.type = 'button';
+        const rawLabel = (model.displayName || model.name || '').trim();
+        let cleanLabel = stripProviderPrefix(rawLabel, model.provider);
+        if ((countsByModel.get(model) || 0) > 1) {
+          const nodeText = (node.textContent || '').trim();
+          const suffix = nodeText.startsWith(rawLabel) ? nodeText.slice(rawLabel.length).trim() : '';
+          if (suffix) cleanLabel = `${cleanLabel} ${suffix}`;
+        }
+        const nameSpan = element('span', 'agy-flyout-name', cleanLabel);
+        const badgesSpan = element('span', 'agy-flyout-badges');
+        for (const b of formatIntelBadges(model)) {
+          const cls = b === 'Free' ? 'agy-badge agy-badge-free' : b.startsWith('IQ ') ? 'agy-badge agy-badge-iq' : b.endsWith('t/s') ? 'agy-badge agy-badge-speed' : 'agy-badge';
+          badgesSpan.append(element('span', cls, b));
+        }
+        row.append(nameSpan, badgesSpan);
+        if (model.supportedThinkingLevels?.length) {
+          row.append(element('span', 'agy-flyout-chevron', '›'));
+        }
+        const tooltip = formatIntelTooltip(model);
+        row.title = tooltip ? `${rawLabel} (${model.externalModelName}) — ${tooltip}` : `${rawLabel} (${model.externalModelName})`;
+        row.addEventListener('mouseenter', () => {
+          clearFlyoutTimer();
+          for (const child of Array.from(modelFlyout.children)) child.removeAttribute('data-active');
+          row.setAttribute('data-active', 'true');
+          renderThinkingFlyout(model, node, row);
+        });
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideFlyouts();
+          node.click();
+        });
+        modelFlyout.append(row);
+      }
+      modelFlyout.hidden = !sortedEntries.length;
+      if (!modelFlyout.hidden) positionFlyout(modelFlyout, anchor);
+    };
+
+    const renderProviderFlyout = () => {
+      providerFlyout.replaceChildren();
+      const providers = Array.from(groupedByProvider.keys()).sort((a, b) =>
+        providerShortLabel(a).localeCompare(providerShortLabel(b)),
+      );
+      for (const pid of providers) {
+        const count = groupedByProvider.get(pid)?.length || 0;
+        const row = element('div', 'agy-flyout-row');
+        row.setAttribute('role', 'menuitem');
+        row.tabIndex = 0;
+        row.dataset.providerId = pid;
+        if (pid === activeProviderId) row.setAttribute('data-active', 'true');
+        const label = element('span', 'agy-flyout-name');
+        label.append(document.createTextNode(providerShortLabel(pid)), element('span', 'agy-flyout-count', `${count}`));
+        const uBtn = element('button', 'agy-picker-icon-btn', '↗');
+        uBtn.type = 'button';
+        uBtn.title = `Open ${providerShortLabel(pid)} usage/quota window`;
+        uBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          void openProviderUsageWindow(pid);
+        });
+        const arrow = element('span', 'agy-flyout-chevron', '›');
+        row.append(label, uBtn, arrow);
+        const activateRow = () => {
+          clearFlyoutTimer();
+          for (const child of Array.from(providerFlyout.children)) child.removeAttribute('data-active');
+          row.setAttribute('data-active', 'true');
+          renderModelFlyout(pid, row);
+        };
+        row.addEventListener('mouseenter', activateRow);
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          activateRow();
+        });
+        row.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            activateRow();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            hideFlyouts();
+            otherBtn.focus();
+          }
+        });
+        providerFlyout.append(row);
+      }
+    };
+
+    const openProviderFlyout = () => {
+      clearFlyoutTimer();
+      otherBtn.setAttribute('data-active', 'true');
+      otherBtn.setAttribute('aria-expanded', 'true');
+      renderProviderFlyout();
+      providerFlyout.hidden = false;
+      positionFlyout(providerFlyout, otherBtn);
+    };
+
+    const computeFlyoutSignature = () => {
+      const keys = Array.from(groupedByProvider.keys()).sort();
+      return `${sortMode}|${liveIntel.fetchedAt}|${keys.map((k) => `${k}:${groupedByProvider.get(k)?.length || 0}`).join(',')}`;
+    };
+
     const update = () => {
       const query = input.value.trim().toLowerCase();
+      const customModels = customModelsCache.models as CustomModelEntry[];
+      groupedByProvider = new Map();
       let matches = 0;
-      for (const node of items()) {
-        const matched = !query || (node.textContent || '').toLowerCase().includes(query);
-        if (matched) { if (displays.has(node)) restore(node); if (pickerVisible(node)) matches++; }
-        else if (!displays.has(node)) {
-          displays.set(node, { value: node.style.getPropertyValue('display'), priority: node.style.getPropertyPriority('display') });
-          node.style.setProperty('display', 'none', 'important');
+      if (query) {
+        hideFlyouts();
+        if (!otherBtn.hidden) otherBtn.hidden = true;
+        for (const node of items()) {
+          const matched = (node.textContent || '').toLowerCase().includes(query);
+          if (matched) { if (displays.has(node)) restore(node); if (pickerVisible(node)) matches++; }
+          else hideNode(node);
+        }
+      } else {
+        for (const node of items()) {
+          const matchedCustom = customModels.length ? matchCustomModel(node, customModels) : undefined;
+          if (matchedCustom) {
+            hideNode(node);
+            const list = groupedByProvider.get(matchedCustom.provider) || [];
+            list.push({ model: matchedCustom, node });
+            groupedByProvider.set(matchedCustom.provider, list);
+          } else {
+            if (displays.has(node)) restore(node);
+            if (pickerVisible(node)) matches++;
+          }
+        }
+        const totalCustom = Array.from(groupedByProvider.values()).reduce((sum, list) => sum + list.length, 0);
+        const nextHidden = totalCustom === 0;
+        if (otherBtn.hidden !== nextHidden) otherBtn.hidden = nextHidden;
+        const nextLabel = `Other Models (${totalCustom})`;
+        if (otherLabel.textContent !== nextLabel) otherLabel.textContent = nextLabel;
+        const sig = computeFlyoutSignature();
+        if (!providerFlyout.hidden && sig !== lastFlyoutSig) {
+          lastFlyoutSig = sig;
+          if (activeProviderId && !groupedByProvider.has(activeProviderId)) activeProviderId = undefined;
+          renderProviderFlyout();
+          if (activeProviderId) {
+            const activeRow =
+              providerFlyout.querySelector<HTMLElement>('[data-active="true"]') || providerFlyout;
+            renderModelFlyout(activeProviderId, activeRow);
+          } else {
+            modelFlyout.hidden = true;
+          }
+        } else if (providerFlyout.hidden) {
+          lastFlyoutSig = sig;
         }
       }
       const hidden = !query || matches > 0;
       if (empty.hidden !== hidden) empty.hidden = hidden;
     };
-    for (const event of ['pointerdown', 'mousedown', 'click']) box.addEventListener(event, (e) => e.stopPropagation());
+
+    otherBtn.addEventListener('mouseenter', openProviderFlyout);
+    otherBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (providerFlyout.hidden) openProviderFlyout();
+      else (providerFlyout.querySelector<HTMLElement>('.agy-flyout-row'))?.focus();
+    });
+    otherBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        openProviderFlyout();
+      } else if (e.key === 'Escape') {
+        hideFlyouts();
+      }
+    });
+    otherBtn.addEventListener('mouseleave', scheduleHideFlyouts);
+    providerFlyout.addEventListener('mouseenter', clearFlyoutTimer);
+    providerFlyout.addEventListener('mouseleave', scheduleHideFlyouts);
+    modelFlyout.addEventListener('mouseenter', clearFlyoutTimer);
+    modelFlyout.addEventListener('mouseleave', scheduleHideFlyouts);
+    thinkingFlyout.addEventListener('mouseenter', clearFlyoutTimer);
+    thinkingFlyout.addEventListener('mouseleave', scheduleHideFlyouts);
+
+    for (const ev of ['pointerdown', 'mousedown', 'click']) {
+      box.addEventListener(ev, (e) => e.stopPropagation());
+      providerFlyout.addEventListener(ev, (e) => e.stopPropagation());
+      modelFlyout.addEventListener(ev, (e) => e.stopPropagation());
+      thinkingFlyout.addEventListener(ev, (e) => e.stopPropagation());
+      otherBtn.addEventListener(ev, (e) => e.stopPropagation());
+    }
+    sortSelect.addEventListener('change', () => {
+      const nextSort = sortSelect.value as SortMode;
+      sortMode = VALID_SORT_MODES.includes(nextSort) ? nextSort : 'name';
+      writeLocal('agy.pickerSort', sortMode);
+      lastFlyoutSig = computeFlyoutSignature();
+      if (activeProviderId) {
+        const activeRow = providerFlyout.querySelector<HTMLElement>('[data-active="true"]') || providerFlyout;
+        renderModelFlyout(activeProviderId, activeRow);
+      }
+    });
+    usageQuickBtn.addEventListener('click', () => {
+      const pid = activeProviderId || Array.from(groupedByProvider.keys())[0] || 'openrouter';
+      void openProviderUsageWindow(pid);
+    });
+
     input.addEventListener('input', update);
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !input.value) return;
@@ -2491,7 +3767,24 @@ window.addEventListener('DOMContentLoaded', () => {
         else first?.focus();
       }
     });
-    pickerSearch = { menu, update, cleanup: () => { for (const node of displays.keys()) restore(node); box.remove(); empty.remove(); } };
+    pickerSearch = {
+      menu,
+      update,
+      cleanup: () => {
+        hideFlyouts();
+        for (const node of displays.keys()) restore(node);
+        box.remove();
+        empty.remove();
+        otherBtn.remove();
+        providerFlyout.remove();
+        modelFlyout.remove();
+        thinkingFlyout.remove();
+      },
+    };
+    void Promise.all([getCustomModelsForInjection(), refreshLiveIntel()]).then(() => {
+      if (pickerSearch?.menu === menu && pickerVisible(menu)) update();
+    });
+    update();
     setTimeout(() => { if (box.isConnected && pickerVisible(menu)) input.focus(); }, 0);
   }
   function setupInjectionObserver(): void {
@@ -2500,7 +3793,15 @@ window.addEventListener('DOMContentLoaded', () => {
     checkModelPickerSearch();
     fleetTimer = setInterval(() => { void refreshFleetQuotas(); }, 30_000);
     let pending: ReturnType<typeof setTimeout> | undefined;
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((records) => {
+      if (Array.isArray(records) && records.length > 0) {
+        const relevant = records.some((record) => {
+          const target = record?.target as HTMLElement | null;
+          if (!target || typeof target.closest !== 'function') return true;
+          return !target.closest('.agy-flyout-panel, .agy-model-search-box');
+        });
+        if (!relevant) return;
+      }
       if (pending) clearTimeout(pending);
       pending = setTimeout(() => {
         pending = undefined;
@@ -2521,6 +3822,10 @@ window.addEventListener('DOMContentLoaded', () => {
         observer.disconnect();
         if (pending) clearTimeout(pending);
         if (fleetTimer) clearInterval(fleetTimer);
+        pickerSearch?.cleanup();
+        pickerSearch = undefined;
+        hierarchicalCleanup?.();
+        hierarchicalCleanup = undefined;
       },
       { once: true },
     );

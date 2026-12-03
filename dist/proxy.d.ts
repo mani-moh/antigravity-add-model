@@ -4,6 +4,12 @@
  * Intercepts model lists to inject user-defined custom models.
  */
 import * as http from 'http';
+export interface ThinkingLevelEntry {
+    suffix: string;
+    displayName: string;
+    reasoningEffort?: CustomModel['reasoningEffort'];
+    thinkingBudget?: number;
+}
 export interface CustomModel {
     name: string;
     displayName: string;
@@ -39,6 +45,8 @@ export interface CustomModel {
     gateway?: boolean;
     supportsVision?: boolean;
     supportsThinking?: boolean;
+    /** Native thinking levels for the model picker dropdown (e.g., [{suffix: 'low', displayName: 'Low'}, {suffix: 'medium', displayName: 'Medium'}, {suffix: 'high', displayName: 'High'}]). */
+    supportedThinkingLevels?: ThinkingLevelEntry[];
     googleProject?: string;
     googleAccounts?: import('./googleAccounts').GoogleAccount[];
     googlePool?: import('./googleAccounts').GooglePoolOptions;

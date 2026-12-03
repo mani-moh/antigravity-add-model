@@ -6,6 +6,12 @@ export interface ProviderPreset {
     defaultUrl: string;
     apiFormat: ApiFormat;
     keyRequired: boolean;
+    /** Optional: pricing info URL or known free tier details */
+    pricingUrl?: string;
+    /** Optional: Artificial Analysis or similar benchmark ranking source */
+    benchmarkUrl?: string;
+    /** Optional: category for grouping */
+    category?: string;
 }
 export declare const PROVIDERS: readonly ProviderPreset[];
 export declare function getProvider(id: string): ProviderPreset | undefined;

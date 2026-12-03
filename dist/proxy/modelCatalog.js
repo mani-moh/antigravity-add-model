@@ -1,11 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.THINKING_LEVEL_BUDGETS = exports.THINKING_LEVEL_LABELS = exports.THINKING_LEVEL_ORDER = void 0;
 exports.legacyModelSlug = legacyModelSlug;
 exports.localModelSlug = localModelSlug;
 exports.catalogModelSlug = catalogModelSlug;
 exports.matchesModelSlug = matchesModelSlug;
 exports.fallbackModelDisplayName = fallbackModelDisplayName;
 exports.catalogDisplayNames = catalogDisplayNames;
+exports.parseEffortDisplayName = parseEffortDisplayName;
 exports.mergeOrchestratorModelRoles = mergeOrchestratorModelRoles;
 exports.mergeCloudCodeCatalog = mergeCloudCodeCatalog;
 const node_crypto_1 = require("node:crypto");
@@ -75,6 +77,36 @@ function catalogDisplayNames(models, upstream = {}) {
         labels.set(model.name, label);
     }
     return labels;
+}
+exports.THINKING_LEVEL_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+exports.THINKING_LEVEL_LABELS = {
+    none: 'Off',
+    minimal: 'Minimal',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    xhigh: 'XHigh',
+    max: 'Max',
+};
+exports.THINKING_LEVEL_BUDGETS = {
+    none: 0,
+    minimal: 1024,
+    low: 1024,
+    medium: 4096,
+    high: 8192,
+    xhigh: 16384,
+    max: 32768,
+};
+const EFFORT_DISPLAY_RE = /^(.*?)\s*\((none|minimal|low|medium|high|xhigh|max)\)\s*$/i;
+/** Parse sibling effort-variant labels created as `<Base> (<effort>)`. */
+function parseEffortDisplayName(label) {
+    const match = EFFORT_DISPLAY_RE.exec(String(label || ''));
+    if (!match)
+        return undefined;
+    const base = match[1].trim();
+    if (!base)
+        return undefined;
+    return { base, effort: match[2].toLowerCase() };
 }
 /**
  * Append opted-in custom catalog IDs to the `orchestrator-model-roles` flag in a
@@ -151,7 +183,7 @@ function mergeOrchestratorModelRoles(upstream, roles) {
     };
 }
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
-function mergeCloudCodeCatalog(upstream, entries) {
+function mergeCloudCodeCatalog(upstream, entries, groupedModels = {}) {
     const result = upstream && typeof upstream === 'object' && !Array.isArray(upstream)
         ? { ...upstream }
         : {};
@@ -176,6 +208,12 @@ function mergeCloudCodeCatalog(upstream, entries) {
     }
     if (!merged)
         result.models = Object.fromEntries(entries.map((entry) => [entry.slug, { ...entry.mapEntry }]));
+    if (Object.keys(groupedModels).length > 0) {
+        const existingGrouped = result.groupedModels && typeof result.groupedModels === 'object' && !Array.isArray(result.groupedModels)
+            ? result.groupedModels
+            : {};
+        result.groupedModels = { ...existingGrouped, ...groupedModels };
+    }
     if (!entries.length)
         return result;
     const ids = [...new Set(entries.map((entry) => entry.slug))];

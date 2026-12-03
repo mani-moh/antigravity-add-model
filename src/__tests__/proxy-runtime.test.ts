@@ -1626,6 +1626,12 @@ describe('provider and configuration contracts', () => {
     expect(getProviderUrl('http://localhost/v1?key=test', 'model', false, getTranslator('openai'))).toBe(
       'http://localhost/v1/chat/completions?key=test',
     );
+    expect(
+      getProviderUrl('https://api.perplexity.ai/chat/completions', 'sonar', false, getTranslator('perplexity')),
+    ).toBe('https://api.perplexity.ai/chat/completions');
+    expect(resolveApiFormat('cohere')).toBe('openai');
+    expect(resolveApiFormat('scaleway')).toBe('openai');
+    expect(resolveApiFormat('chutes')).toBe('openai');
   });
 
   it('maps reasoning and thinking controls into the selected protocol and protects conversation fields', () => {
@@ -1639,6 +1645,33 @@ describe('provider and configuration contracts', () => {
       max_tokens: 8192,
       stream: false,
       thinking: { type: 'enabled', budget_tokens: 2048 },
+    });
+    expect(
+      applyRequestOptions(
+        { max_tokens: 16384 },
+        model('http://localhost', { provider: 'anthropic', apiFormat: 'anthropic', reasoningEffort: 'high' }),
+        'anthropic',
+        false,
+      ),
+    ).toEqual({
+      max_tokens: 16384,
+      stream: false,
+      thinking: { type: 'enabled', budget_tokens: 8192 },
+    });
+    expect(
+      applyRequestOptions(
+        {},
+        model('http://localhost', {
+          provider: 'google',
+          apiFormat: 'google',
+          externalModelName: 'gemini-3-flash',
+          reasoningEffort: 'xhigh',
+        }),
+        'google',
+        false,
+      ),
+    ).toMatchObject({
+      generationConfig: { thinkingConfig: { thinkingLevel: 'HIGH' } },
     });
     expect(() => applyRequestOptions({}, { ...base, extraBody: { messages: [] } }, 'openai', false)).toThrow(
       /cannot override/,

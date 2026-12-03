@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { runInContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import ts from 'typescript';
+import { PROVIDERS } from '../providers';
 
 const preload = ts.transpileModule(readFileSync(resolve('src/customPreload.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -183,7 +184,8 @@ async function fixture(
   Object.assign(context, {
     exports: {},
     require: (id: string) => {
-      if (id !== 'electron') throw new Error(`Sandbox dependency: ${id}`);
+      if (id !== 'electron' && id !== './providers') throw new Error(`Sandbox dependency: ${id}`);
+      if (id === './providers') return { PROVIDERS };
       return { ipcRenderer: { invoke } };
     },
     Response,
@@ -214,7 +216,7 @@ async function fixture(
     node!.click();
     await settle();
   }
-  return { dom, document, invoke, handlers, input, click, vendorStorage, getModels: () => models };
+  return { dom, document, invoke, handlers, input, click, vendorStorage, getModels: () => models, settle };
 }
 
 describe('custom model settings in the preserved vendor preload', () => {
@@ -416,13 +418,73 @@ describe('custom model settings in the preserved vendor preload', () => {
     expect(f.document.getElementById('agy-modal-card')!.textContent).toContain('Generation succeeded');
   });
 
-  it('creates reasoning variants only after showing their budgets', async () => {
+  it('configures native thinking levels for the model picker dropdown', async () => {
     const f = await fixture();
-    await f.click('Effort variants');
-    expect(f.document.getElementById('agy-modal-card')!.textContent).toContain('8,192');
-    expect(f.invoke).not.toHaveBeenCalledWith('storage:create-effort-variants', model.name);
-    await f.click('Create three variants');
-    expect(f.invoke).toHaveBeenCalledWith('storage:create-effort-variants', model.name);
+    await f.click('Edit', f.document.getElementById('agy-custom-models-content')!);
+    // Open advanced settings
+    const advancedSummary = f.document.querySelector('summary');
+    expect(advancedSummary).toBeTruthy();
+    advancedSummary!.click();
+    await f.settle?.();
+    // Add thinking levels
+    const addBtn = [...f.document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent === 'Add thinking level',
+    )!;
+    addBtn.click();
+    await f.settle?.();
+    // Fill in the first thinking level
+    const suffixInput = f.document.querySelector('[id^="agy-thinking-suffix"]') as HTMLInputElement;
+    const displayInput = f.document.querySelector('[id^="agy-thinking-display"]') as HTMLInputElement;
+    expect(suffixInput).toBeTruthy();
+    expect(displayInput).toBeTruthy();
+    // Clear default levels first (this also removes custom rows)
+    await f.click('Clear', f.document.querySelector('[role="dialog"]')!);
+    // Add first thinking level
+    await f.click('Add thinking level', f.document.querySelector('[role="dialog"]')!);
+    await f.settle?.();
+    const suffixInput1 = f.document.querySelector('[id^="agy-thinking-suffix"]') as HTMLInputElement;
+    const displayInput1 = f.document.querySelector('[id^="agy-thinking-display"]') as HTMLInputElement;
+    suffixInput1!.value = 'low';
+    displayInput1!.value = 'Low';
+    suffixInput1!.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+    displayInput1!.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+    // Add second thinking level
+    await f.click('Add thinking level', f.document.querySelector('[role="dialog"]')!);
+    await f.settle?.();
+    const rows = f.document.querySelectorAll('.agy-thinking-level-row');
+    expect(rows.length).toBe(2);
+    const suffixInput2 = rows[1].querySelector('[id^="agy-thinking-suffix"]') as HTMLInputElement;
+    const displayInput2 = rows[1].querySelector('[id^="agy-thinking-display"]') as HTMLInputElement;
+    suffixInput2!.value = 'high';
+    displayInput2!.value = 'High';
+    suffixInput2!.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+    displayInput2!.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+    // Save model
+    await f.click('Save model');
+    // Verify supportedThinkingLevels was saved
+    const savedModel = f.getModels()[0];
+    expect(savedModel.supportedThinkingLevels).toEqual([
+      { suffix: 'low', displayName: 'Low' },
+      { suffix: 'high', displayName: 'High' },
+    ]);
+  });
+
+  it('configures thinking levels directly on the model card without creating duplicate models', async () => {
+    const f = await fixture();
+    await f.click('Thinking levels', f.document.getElementById('agy-custom-models-content')!);
+    expect(f.getModels()).toHaveLength(1);
+    await f.click('Low / Med / High / XHigh', f.document.querySelector('[role="dialog"]')!);
+    await f.click('Save thinking levels', f.document.querySelector('[role="dialog"]')!);
+    expect(f.getModels()).toHaveLength(1);
+    expect(f.getModels()[0].supportedThinkingLevels).toEqual([
+      { suffix: 'low', displayName: 'Low' },
+      { suffix: 'medium', displayName: 'Medium' },
+      { suffix: 'high', displayName: 'High' },
+      { suffix: 'xhigh', displayName: 'XHigh' },
+    ]);
+    expect(f.document.getElementById('agy-custom-models-content')!.textContent).toContain(
+      'Picker thinking levels: Low · Medium · High · XHigh',
+    );
   });
 
   it('saves and clears compaction effort independently of normal reasoning settings', async () => {

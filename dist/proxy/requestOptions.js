@@ -59,6 +59,31 @@ function isAntigravityCompactionRequest(body) {
         text.endsWith('Do not call any tools. You must respond directly with the summary without calling any tools or attempting further investigation.');
     return legacyTemplate || sessionTemplate;
 }
+function applyGoogleEffortConfig(generation, model, effort, budget) {
+    const name = (model.externalModelName || model.name).replace(/^models\//, '').toLowerCase();
+    const version = name.match(/(?:^|\/)gemini-(\d+)(?:[.-]|$)/);
+    if (version && Number(version[1]) >= 3) {
+        // Gemini 3+ uses levels. Pro and newer Flash families cannot all use
+        // minimal, so only request it from known supporting Flash families.
+        const minimal = /(?:^|\/)gemini-(?:3-flash|3\.1-flash-lite|3\.5-flash-lite|3\.6-flash)(?:-|$)/.test(name);
+        const level = effort === 'high' || effort === 'xhigh' || effort === 'max'
+            ? 'HIGH'
+            : effort === 'medium'
+                ? 'MEDIUM'
+                : minimal && (effort === 'none' || effort === 'minimal')
+                    ? 'MINIMAL'
+                    : 'LOW';
+        generation.thinkingConfig = {
+            thinkingLevel: /^gemini-3-pro(?:-|$)/.test(name) && level === 'MEDIUM' ? 'HIGH' : level,
+        };
+    }
+    else {
+        // Gemini 2.5 Pro has an always-on minimum of 128 tokens.
+        generation.thinkingConfig = {
+            thinkingBudget: effort === 'none' && /(?:^|\/)gemini-2\.5-pro(?:-|$)/.test(name) ? 128 : budget,
+        };
+    }
+}
 function applyCompactionEffort(result, model, format, effort) {
     // Remove competing provider knobs, including ones supplied via extraBody.
     const reasoning = result.reasoning && typeof result.reasoning === 'object' && !Array.isArray(result.reasoning)
@@ -112,29 +137,7 @@ function applyCompactionEffort(result, model, format, effort) {
             result.generationConfig = generation;
             return;
         }
-        const name = (model.externalModelName || model.name).replace(/^models\//, '').toLowerCase();
-        const version = name.match(/(?:^|\/)gemini-(\d+)(?:[.-]|$)/);
-        if (version && Number(version[1]) >= 3) {
-            // Gemini 3+ uses levels. Pro and newer Flash families cannot all use
-            // minimal, so only request it from known supporting Flash families.
-            const minimal = /(?:^|\/)gemini-(?:3-flash|3\.1-flash-lite|3\.5-flash-lite|3\.6-flash)(?:-|$)/.test(name);
-            const level = effort === 'high' || effort === 'xhigh'
-                ? 'HIGH'
-                : effort === 'medium'
-                    ? 'MEDIUM'
-                    : minimal && (effort === 'none' || effort === 'minimal')
-                        ? 'MINIMAL'
-                        : 'LOW';
-            generation.thinkingConfig = {
-                thinkingLevel: /^gemini-3-pro(?:-|$)/.test(name) && level === 'MEDIUM' ? 'HIGH' : level,
-            };
-        }
-        else {
-            // Gemini 2.5 Pro has an always-on minimum of 128 tokens.
-            generation.thinkingConfig = {
-                thinkingBudget: effort === 'none' && /(?:^|\/)gemini-2\.5-pro(?:-|$)/.test(name) ? 128 : budget,
-            };
-        }
+        applyGoogleEffortConfig(generation, model, effort, budget);
         result.generationConfig = generation;
     }
 }
@@ -225,8 +228,14 @@ function applyRequestOptions(payload, model, format, stream, compactionEffort) {
         const generation = { ...(result.generationConfig || {}) };
         if (model.maxOutputTokens !== undefined)
             generation.maxOutputTokens = model.maxOutputTokens;
-        if (compactionEffort === undefined && model.thinkingBudget !== undefined)
-            generation.thinkingConfig = { thinkingBudget: model.thinkingBudget };
+        if (compactionEffort === undefined) {
+            if (model.thinkingBudget !== undefined)
+                generation.thinkingConfig = { thinkingBudget: model.thinkingBudget };
+            else if (model.reasoningEffort !== undefined) {
+                const budgets = { none: 0, minimal: 1024, low: 1024, medium: 4096, high: 8192, xhigh: 16384, max: 32768 };
+                applyGoogleEffortConfig(generation, model, model.reasoningEffort, budgets[model.reasoningEffort]);
+            }
+        }
         result.generationConfig = generation;
     }
     else {
@@ -239,15 +248,26 @@ function applyRequestOptions(payload, model, format, stream, compactionEffort) {
         }
         if (compactionEffort === undefined && format === 'openai' && model.reasoningEffort !== undefined)
             result.reasoning_effort = model.reasoningEffort;
-        if (compactionEffort === undefined && format === 'anthropic' && model.thinkingBudget !== undefined) {
-            if (model.thinkingBudget === 0)
-                result.thinking = { type: 'disabled' };
-            else {
-                if (model.thinkingBudget < 1024 || model.thinkingBudget >= Number(result.max_tokens)) {
-                    throw new Error('Anthropic thinkingBudget must be at least 1024 and smaller than maxOutputTokens.');
+        if (compactionEffort === undefined && format === 'anthropic') {
+            const budgets = { none: 0, minimal: 1024, low: 1024, medium: 4096, high: 8192, xhigh: 16384, max: 32768 };
+            const budget = model.thinkingBudget ?? (model.reasoningEffort !== undefined ? budgets[model.reasoningEffort] : undefined);
+            if (budget !== undefined) {
+                if (budget === 0)
+                    result.thinking = { type: 'disabled' };
+                else if (model.thinkingBudget !== undefined) {
+                    if (budget < 1024 || budget >= Number(result.max_tokens)) {
+                        throw new Error('Anthropic thinkingBudget must be at least 1024 and smaller than maxOutputTokens.');
+                    }
+                    result.thinking = { type: 'enabled', budget_tokens: budget };
+                    delete result.temperature;
                 }
-                result.thinking = { type: 'enabled', budget_tokens: model.thinkingBudget };
-                delete result.temperature;
+                else {
+                    const available = Number(result.max_tokens) - 1;
+                    if (Number.isFinite(available) && available >= 1024) {
+                        result.thinking = { type: 'enabled', budget_tokens: Math.min(budget, available) };
+                        delete result.temperature;
+                    }
+                }
             }
         }
     }

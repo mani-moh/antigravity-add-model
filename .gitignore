@@ -18,3 +18,15 @@ scratch/
 dist/__mocks__/
 dist/*.test.js
 dist/**/*.test.js
+
+# AI Studio handoff files
+.aistudio-prompt.md
+.aistudio-notes.md
+
+# Local secrets & private configuration
+.env
+.env.*
+!.env.example
+custom_models.json
+*.pem
+*.key

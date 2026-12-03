@@ -213,6 +213,38 @@ function validateCustomModel(model) {
             }
         }
     }
+    if (m.supportedThinkingLevels !== undefined) {
+        if (!Array.isArray(m.supportedThinkingLevels) || m.supportedThinkingLevels.length > 10) {
+            return { valid: false, error: 'supportedThinkingLevels must be an array of up to 10 items' };
+        }
+        const suffixes = new Set();
+        for (const level of m.supportedThinkingLevels) {
+            if (!level ||
+                typeof level !== 'object' ||
+                typeof level.suffix !== 'string' ||
+                typeof level.displayName !== 'string' ||
+                !/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(level.suffix.trim()) ||
+                !level.displayName.trim() ||
+                level.displayName.trim().length > 64) {
+                return {
+                    valid: false,
+                    error: 'Each thinking level requires an alphanumeric suffix (no spaces) and a display name',
+                };
+            }
+            const key = level.suffix.trim().toLowerCase();
+            if (suffixes.has(key))
+                return { valid: false, error: `Duplicate thinking level suffix: ${level.suffix}` };
+            suffixes.add(key);
+            if (level.reasoningEffort !== undefined &&
+                !['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(level.reasoningEffort)) {
+                return { valid: false, error: 'Invalid supportedThinkingLevels reasoningEffort' };
+            }
+            if (level.thinkingBudget !== undefined &&
+                (!Number.isSafeInteger(level.thinkingBudget) || Number(level.thinkingBudget) < 0 || Number(level.thinkingBudget) > 1000000000)) {
+                return { valid: false, error: 'supportedThinkingLevels thinkingBudget must be a non-negative integer' };
+            }
+        }
+    }
     if (m.extraBody !== undefined) {
         if (!m.extraBody || typeof m.extraBody !== 'object' || Array.isArray(m.extraBody))
             return { valid: false, error: 'extraBody must be an object' };

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { PROVIDERS } from '../providers';
 
 const preload = ts.transpileModule(readFileSync(path.resolve('src/customPreload.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -55,7 +56,8 @@ function createFixture(response: Response, models: unknown[] = [customModel]) {
   runInNewContext(preload, {
     exports: {},
     require: (id: string) => {
-      if (id !== 'electron') throw new Error(`Unexpected preload dependency: ${id}`);
+      if (id !== 'electron' && id !== './providers') throw new Error(`Unexpected preload dependency: ${id}`);
+      if (id === './providers') return { PROVIDERS };
       return {
         contextBridge: { exposeInMainWorld },
         ipcRenderer: { invoke: getModels },

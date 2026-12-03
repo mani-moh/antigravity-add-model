@@ -1080,7 +1080,7 @@ describe('provider discovery and saved credentials', () => {
   it('rejects an unfinished account URL before saving, importing, or discovering', async () => {
     const { manager } = setup();
     const template = manager.presets().find((preset) => preset.id === 'workers-ai')!;
-    expect(template).toMatchObject({ label: 'Cloudflare Workers AI', apiFormat: 'openai', keyRequired: true });
+    expect(template).toMatchObject({ label: 'Cloudflare Workers AI (Free daily quota)', apiFormat: 'openai', keyRequired: true });
     const input = { ...entry, provider: template.id, apiUrl: template.defaultUrl };
     expect(() => manager.saveModel(input)).toThrow('Account ID');
     expect(() => manager.store.import({ models: [input] })).toThrow('Account ID');
@@ -1556,5 +1556,14 @@ describe('authenticated gateway integration', () => {
     );
     new ModelStore(manager.store.filename, codec).save(entry);
     await expect(manager.discoverModels(manager.store.list()[0])).rejects.toThrow('cannot be decrypted');
+  });
+
+  it('uses official catalog paths for GitHub Models and SiliconFlow China', () => {
+    expect(
+      modelListUrl('https://models.github.ai/inference/chat/completions', 'openai', 'github-models'),
+    ).toBe('https://models.github.ai/catalog/models');
+    expect(
+      modelListUrl('https://api.siliconflow.cn/v1/chat/completions', 'openai', 'siliconflow-cn'),
+    ).toBe('https://api.siliconflow.cn/v1/models?sub_type=chat');
   });
 });

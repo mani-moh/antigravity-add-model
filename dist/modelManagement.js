@@ -145,6 +145,10 @@ function modelListUrl(apiUrl, format, provider) {
     pathname = pathname
         .replace(/\/(chat\/completions|completions|responses|messages)$/, '')
         .replace(/\/models(?:\/.*)?$/, '');
+    if (url.hostname === 'models.github.ai' || provider === 'github-models') {
+        url.pathname = '/catalog/models';
+        return url.toString();
+    }
     if (provider === 'dashscope') {
         url.pathname = `${pathname.replace(/\/(?:compatible-mode\/)?v1$/, '')}/api/v1/models`;
         url.searchParams.set('capabilities', 'TG');
@@ -164,7 +168,7 @@ function modelListUrl(apiUrl, format, provider) {
     else if (!/(?:^|\/)v\d+(?:beta\d*)?(?:\/|$)/.test(pathname))
         pathname += '/v1';
     url.pathname = `${pathname}/models`;
-    if (provider === 'siliconflow')
+    if (provider === 'siliconflow' || provider === 'siliconflow-cn')
         url.searchParams.set('sub_type', 'chat');
     return url.toString();
 }

@@ -6,6 +6,7 @@ import { createModelActions } from '../modelActions';
 import * as path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { PROVIDERS } from '../providers';
 
 const fixtureHomes: string[] = [];
 afterEach(() => {
@@ -112,6 +113,7 @@ function createFixture(customOnly = false) {
     './customScheme': { extensionAuthorities: new Map() },
     './tray': {},
     './ideInstall/constants': { getIdeInstallPath: () => idePath },
+    './providers': { PROVIDERS },
   };
   const updater = loadModule('updater', dependencies);
   const customIpc = loadModule('customIpc', dependencies);
@@ -267,6 +269,7 @@ describe('standalone custom model addon', () => {
       'storage:test-gateway',
       'storage:import-gateway-models',
       'storage:open-gateway-dashboard',
+      'storage:get-live-model-intel',
       'storage:google-login',
       'storage:google-login-cancel',
       'storage:google-test-account',
@@ -278,6 +281,7 @@ describe('standalone custom model addon', () => {
       'storage:get-diagnostics',
       'storage:clear-diagnostics',
       'storage:get-chat-context-usage',
+      'storage:open-usage-window',
     ]);
     expect(fixture.exposed).toEqual({});
   });

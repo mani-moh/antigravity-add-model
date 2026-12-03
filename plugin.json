@@ -1,0 +1,11 @@
+{
+  "name": "antigravity-add-model",
+  "displayName": "Antigravity Add Model",
+  "description": "Enhance Antigravity Desktop with 70+ AI model providers, a 3-level in-chat model & thinking-level picker, live OpenRouter pricing, Artificial Analysis benchmarks, and a floating provider usage launcher.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Check my Antigravity Desktop patch status and guide me through safely building and deploying antigravity-add-model.",
+    "Help me configure custom provider models, inference prefixes, and thinking levels in ~/.gemini/antigravity/custom_models.json.",
+    "Show me how to use the Usage ↗ dashboard launcher and configure per-provider daily request and monthly budget limits."
+  ]
+}

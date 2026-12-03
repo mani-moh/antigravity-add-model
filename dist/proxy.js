@@ -120,16 +120,73 @@ function getCustomModelsPath() {
     const geminiDir = serviceDataDirectory || path.join(require('electron').app.getPath('home'), '.gemini', 'antigravity');
     return path.join(geminiDir, 'custom_models.json');
 }
+function variantIdentityName(modelName, suffix) {
+    return `${modelName}#thinking:${suffix.trim().toLowerCase()}`;
+}
+function normalizedThinkingLevels(model) {
+    if (!Array.isArray(model.supportedThinkingLevels) || model.supportedThinkingLevels.length < 2)
+        return [];
+    const seen = new Set();
+    const valid = [];
+    for (const level of model.supportedThinkingLevels) {
+        const suffix = level?.suffix?.trim().toLowerCase();
+        const displayName = level?.displayName?.trim();
+        if (!suffix || !displayName || seen.has(suffix))
+            continue;
+        seen.add(suffix);
+        valid.push({ ...level, suffix, displayName });
+    }
+    if (valid.length < 2)
+        return [];
+    const order = (suffix) => {
+        const idx = modelCatalog_1.THINKING_LEVEL_ORDER.indexOf(suffix);
+        return idx >= 0 ? idx : modelCatalog_1.THINKING_LEVEL_ORDER.length;
+    };
+    return valid.sort((a, b) => order(a.suffix) - order(b.suffix));
+}
+function applyThinkingLevel(model, level) {
+    const suffix = level.suffix.trim().toLowerCase();
+    const standardEffort = modelCatalog_1.THINKING_LEVEL_ORDER.includes(suffix)
+        ? suffix
+        : undefined;
+    const effort = level.reasoningEffort ?? standardEffort ?? model.reasoningEffort;
+    const resolved = {
+        ...model,
+        ...(effort !== undefined ? { reasoningEffort: effort } : {}),
+    };
+    if (level.thinkingBudget !== undefined) {
+        resolved.thinkingBudget = level.thinkingBudget;
+    }
+    else if (standardEffort !== undefined) {
+        delete resolved.thinkingBudget;
+    }
+    if (suffix === 'none' && level.reasoningEffort === undefined && level.thinkingBudget === undefined) {
+        resolved.supportsThinking = false;
+    }
+    return resolved;
+}
 function modelIdentities(models, upstream) {
     try {
         // Include disabled entries so toggling an effort variant cannot reassign another model's identity.
         const saved = (0, modelStore_1.readModelConfig)(getCustomModelsPath()).filter((model) => typeof model.name === 'string' && model.name);
         const configured = [];
         const seen = new Set();
-        for (const model of [...saved, ...models]) {
+        const combined = [...saved, ...models];
+        for (const model of combined) {
             if (!seen.has(model.name)) {
                 seen.add(model.name);
                 configured.push(model);
+            }
+            for (const level of normalizedThinkingLevels(model)) {
+                const idName = variantIdentityName(model.name, level.suffix);
+                if (seen.has(idName))
+                    continue;
+                seen.add(idName);
+                configured.push({
+                    name: idName,
+                    displayName: `${(0, modelCatalog_1.fallbackModelDisplayName)(model)} (${level.displayName})`,
+                    externalModelName: model.externalModelName,
+                });
             }
         }
         return new Map((0, modelIdentity_1.allocateModelIdentities)(path.dirname(getCustomModelsPath()), configured, upstream).map((identity) => [
@@ -139,11 +196,162 @@ function modelIdentities(models, upstream) {
     }
     catch (error) {
         electron_log_1.default.error('[Proxy] Native model identities unavailable; custom models remain accessible by their direct aliases:', error);
-        return new Map(models.map((model) => [model.name, { name: model.name, catalogId: (0, modelCatalog_1.catalogModelSlug)(model, models) }]));
+        const fallback = new Map();
+        for (const model of models) {
+            const slug = (0, modelCatalog_1.catalogModelSlug)(model, models);
+            fallback.set(model.name, { name: model.name, catalogId: slug });
+            for (const level of normalizedThinkingLevels(model)) {
+                const idName = variantIdentityName(model.name, level.suffix);
+                fallback.set(idName, { name: idName, catalogId: `${slug}-${level.suffix}` });
+            }
+        }
+        return fallback;
     }
+}
+function reserveGroupSlug(candidate, used, suffixes) {
+    let group = candidate;
+    let n = 2;
+    while (used.has(group) || suffixes.some((suffix) => used.has(`${group}-${suffix}`))) {
+        group = `${candidate}-${n++}`;
+    }
+    used.add(group);
+    for (const suffix of suffixes)
+        used.add(`${group}-${suffix}`);
+    return group;
+}
+function makeUniqueLabel(candidate, used) {
+    let label = candidate;
+    let n = 2;
+    while (used.has(label))
+        label = `${candidate} #${n++}`;
+    used.add(label);
+    return label;
+}
+function buildCatalogPlan(models, identities, upstream = {}) {
+    const labels = (0, modelCatalog_1.catalogDisplayNames)(models, upstream);
+    const usedLabels = new Set(labels.values());
+    const usedSlugs = new Set();
+    if (upstream && typeof upstream === 'object') {
+        const root = upstream;
+        for (const key of ['models', 'availableModels', 'available_models', 'groupedModels']) {
+            const collection = root[key];
+            if (collection && typeof collection === 'object' && !Array.isArray(collection)) {
+                for (const id of Object.keys(collection))
+                    usedSlugs.add(id);
+                for (const entry of Object.values(collection)) {
+                    if (entry && typeof entry.displayName === 'string') {
+                        usedLabels.add(entry.displayName);
+                    }
+                }
+            }
+        }
+    }
+    // Group existing sibling effort variants (`<Base> (low)`, `<Base> (medium)`, `<Base> (high)`, ...)
+    // created manually or by earlier UI actions when they share connection + upstream model.
+    const siblingBuckets = new Map();
+    const siblingKeyByName = new Map();
+    for (const model of models) {
+        if (normalizedThinkingLevels(model).length >= 2)
+            continue;
+        const parsed = (0, modelCatalog_1.parseEffortDisplayName)((0, modelCatalog_1.fallbackModelDisplayName)(model));
+        if (!parsed || model.reasoningEffort !== parsed.effort)
+            continue;
+        const key = JSON.stringify([model.provider, model.apiUrl, model.externalModelName, model.apiFormat || '', parsed.base]);
+        let bucket = siblingBuckets.get(key);
+        if (!bucket) {
+            bucket = { base: parsed.base, members: [] };
+            siblingBuckets.set(key, bucket);
+        }
+        bucket.members.push({ model, effort: parsed.effort });
+        siblingKeyByName.set(model.name, key);
+    }
+    const activeSiblingGroups = new Map();
+    for (const [key, bucket] of siblingBuckets) {
+        const efforts = bucket.members.map((m) => m.effort);
+        if (bucket.members.length < 2 || new Set(efforts).size !== efforts.length)
+            continue;
+        const valid = bucket.members
+            .filter((m) => identities.get(m.model.name)?.placeholderId)
+            .map((m) => ({ ...m, identity: identities.get(m.model.name) }))
+            .sort((a, b) => modelCatalog_1.THINKING_LEVEL_ORDER.indexOf(a.effort) - modelCatalog_1.THINKING_LEVEL_ORDER.indexOf(b.effort));
+        if (valid.length >= 2)
+            activeSiblingGroups.set(key, { base: bucket.base, members: valid });
+    }
+    const items = [];
+    const groupedModels = {};
+    const processedSiblings = new Set();
+    for (const model of models) {
+        const siblingKey = siblingKeyByName.get(model.name);
+        const siblingGroup = siblingKey ? activeSiblingGroups.get(siblingKey) : undefined;
+        if (siblingKey && siblingGroup) {
+            if (processedSiblings.has(siblingKey))
+                continue;
+            processedSiblings.add(siblingKey);
+            const groupSeed = (0, modelCatalog_1.localModelSlug)({
+                name: siblingGroup.members.map((m) => m.model.name).sort().join('|'),
+                externalModelName: siblingGroup.base,
+            });
+            const groupKey = reserveGroupSlug(groupSeed, usedSlugs, siblingGroup.members.map((m) => m.effort));
+            groupedModels[groupKey] = {
+                displayName: siblingGroup.base,
+                supportedThinkingLevels: siblingGroup.members.map((m) => ({
+                    thinkingSuffix: m.effort,
+                    thinkingDisplayName: modelCatalog_1.THINKING_LEVEL_LABELS[m.effort],
+                })),
+            };
+            for (const m of siblingGroup.members) {
+                items.push({
+                    resolvedModel: m.model,
+                    identityName: m.model.name,
+                    slug: `${groupKey}-${m.effort}`,
+                    displayName: labels.get(m.model.name),
+                    identity: m.identity,
+                });
+            }
+            continue;
+        }
+        const levels = normalizedThinkingLevels(model);
+        if (levels.length >= 2) {
+            const validLevels = levels.filter((lvl) => identities.get(variantIdentityName(model.name, lvl.suffix))?.placeholderId);
+            if (validLevels.length >= 2) {
+                const groupLabel = labels.get(model.name) || (0, modelCatalog_1.fallbackModelDisplayName)(model);
+                const seed = identities.get(model.name)?.catalogId || (0, modelCatalog_1.catalogModelSlug)(model, models);
+                const groupKey = reserveGroupSlug(seed, usedSlugs, validLevels.map((l) => l.suffix));
+                groupedModels[groupKey] = {
+                    displayName: groupLabel,
+                    supportedThinkingLevels: validLevels.map((l) => ({
+                        thinkingSuffix: l.suffix,
+                        thinkingDisplayName: l.displayName,
+                    })),
+                };
+                for (const lvl of validLevels) {
+                    const idName = variantIdentityName(model.name, lvl.suffix);
+                    items.push({
+                        resolvedModel: applyThinkingLevel(model, lvl),
+                        identityName: idName,
+                        slug: `${groupKey}-${lvl.suffix}`,
+                        displayName: makeUniqueLabel(`${groupLabel} (${lvl.displayName})`, usedLabels),
+                        identity: identities.get(idName),
+                    });
+                }
+                continue;
+            }
+        }
+        const identity = identities.get(model.name);
+        const slug = reserveGroupSlug(identity?.catalogId || (0, modelCatalog_1.catalogModelSlug)(model, models), usedSlugs, []);
+        items.push({
+            resolvedModel: model,
+            identityName: model.name,
+            slug,
+            displayName: labels.get(model.name),
+            identity,
+        });
+    }
+    return { items, groupedModels };
 }
 function matchCustomModel(models, ...selectors) {
     const identities = modelIdentities(models);
+    const { items } = buildCatalogPlan(models, identities);
     // Named aliases remain available even when the finite native enum pool is exhausted.
     for (const selector of selectors) {
         if (typeof selector !== 'string')
@@ -151,42 +359,45 @@ function matchCustomModel(models, ...selectors) {
         const exact = models.find((model) => model.name === selector);
         if (exact)
             return exact;
-        const named = models.find((model) => identities.get(model.name)?.catalogId === selector.replace(/^models\//, '') ||
-            (0, modelCatalog_1.localModelSlug)(model) === selector.replace(/^models\//, ''));
+        const clean = selector.replace(/^models\//, '');
+        const planned = items.find((item) => item.slug === clean);
+        if (planned)
+            return planned.resolvedModel;
+        const named = models.find((model) => identities.get(model.name)?.catalogId === clean || (0, modelCatalog_1.localModelSlug)(model) === clean);
         if (named)
             return named;
     }
-    return models.find((model) => {
-        const identity = identities.get(model.name);
-        return (identity?.placeholderId &&
-            selectors.some((selector) => selector === identity.placeholderId ||
-                selector === `models/${identity.placeholderId}` ||
-                selector === identity.placeholderValue));
-    });
+    const matchesIdentity = (identity) => Boolean(identity?.placeholderId &&
+        selectors.some((selector) => selector === identity.placeholderId ||
+            selector === `models/${identity.placeholderId}` ||
+            selector === identity.placeholderValue));
+    const matchedItem = items.find((item) => matchesIdentity(item.identity));
+    if (matchedItem)
+        return matchedItem.resolvedModel;
+    return models.find((model) => matchesIdentity(identities.get(model.name)));
 }
 function customCloudCodeCatalog(upstream = {}) {
     const models = loadCustomModels();
     const identities = modelIdentities(models, upstream);
-    const labels = (0, modelCatalog_1.catalogDisplayNames)(models, upstream);
-    return (0, modelCatalog_1.mergeCloudCodeCatalog)(upstream, models
-        .filter((model) => identities.get(model.name)?.placeholderId)
-        .map((model) => {
-        const identity = identities.get(model.name);
-        const slug = identity.catalogId;
+    const { items, groupedModels } = buildCatalogPlan(models, identities, upstream);
+    return (0, modelCatalog_1.mergeCloudCodeCatalog)(upstream, items
+        .filter((item) => item.identity?.placeholderId)
+        .map((item) => {
+        const model = item.resolvedModel;
         const cap = (0, modelUtils_1.detectModelCapabilities)(model);
         const nativeCap = (0, modelUtils_1.nativeCatalogCapabilities)(model);
         const modelExperiments = (0, modelUtils_1.nativeModelExperiments)(model);
         const capabilities = getAdvertisedModelCapabilities(model);
         return {
-            slug,
+            slug: item.slug,
             mapEntry: {
-                displayName: labels.get(model.name),
+                displayName: item.displayName,
                 ...capabilities,
                 recommended: true,
                 maxTokens: nativeCap.maxTokens,
                 maxOutputTokens: cap.maxOutputTokens,
                 tokenizerType: 'LLAMA_WITH_SPECIAL',
-                model: identity.placeholderId,
+                model: item.identity.placeholderId,
                 apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
                 modelProvider: 'MODEL_PROVIDER_GOOGLE',
                 // IDE 2.5.5 otherwise summarizes custom chats with its built-in M50.
@@ -195,9 +406,9 @@ function customCloudCodeCatalog(upstream = {}) {
                 ...(modelExperiments ? { modelExperiments } : {}),
             },
             listEntry: {
-                name: 'models/' + slug,
+                name: 'models/' + item.slug,
                 version: '1.0',
-                displayName: labels.get(model.name),
+                displayName: item.displayName,
                 description: model.description,
                 ...capabilities,
                 inputTokenLimit: cap.maxTokens,
@@ -205,7 +416,7 @@ function customCloudCodeCatalog(upstream = {}) {
                 supportedGenerationMethods: ['generateContent', 'countTokens'],
             },
         };
-    }));
+    }), groupedModels);
 }
 function getAdvertisedModelCapabilities(model) {
     const cap = (0, modelUtils_1.detectModelCapabilities)(model);

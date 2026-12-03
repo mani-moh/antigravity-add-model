@@ -72,6 +72,50 @@ export function catalogDisplayNames(models: CatalogIdentity[], upstream: unknown
   return labels;
 }
 
+export const THINKING_LEVEL_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type StandardThinkingEffort = (typeof THINKING_LEVEL_ORDER)[number];
+
+export const THINKING_LEVEL_LABELS: Record<StandardThinkingEffort, string> = {
+  none: 'Off',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'XHigh',
+  max: 'Max',
+};
+
+export const THINKING_LEVEL_BUDGETS: Record<StandardThinkingEffort, number> = {
+  none: 0,
+  minimal: 1024,
+  low: 1024,
+  medium: 4096,
+  high: 8192,
+  xhigh: 16384,
+  max: 32768,
+};
+
+const EFFORT_DISPLAY_RE = /^(.*?)\s*\((none|minimal|low|medium|high|xhigh|max)\)\s*$/i;
+
+/** Parse sibling effort-variant labels created as `<Base> (<effort>)`. */
+export function parseEffortDisplayName(label: string): { base: string; effort: StandardThinkingEffort } | undefined {
+  const match = EFFORT_DISPLAY_RE.exec(String(label || ''));
+  if (!match) return undefined;
+  const base = match[1].trim();
+  if (!base) return undefined;
+  return { base, effort: match[2].toLowerCase() as StandardThinkingEffort };
+}
+
+export interface CatalogThinkingLevel {
+  thinkingSuffix: string;
+  thinkingDisplayName: string;
+}
+
+export interface CatalogModelGroup {
+  displayName: string;
+  supportedThinkingLevels: CatalogThinkingLevel[];
+}
+
 export interface CatalogEntry {
   slug: string;
   mapEntry: Record<string, unknown>;
@@ -167,7 +211,11 @@ export function mergeOrchestratorModelRoles(
 }
 
 /** Preserve native metadata while advertising only configured custom models in every response shape. */
-export function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]): Record<string, unknown> {
+export function mergeCloudCodeCatalog(
+  upstream: unknown,
+  entries: CatalogEntry[],
+  groupedModels: Record<string, CatalogModelGroup> = {},
+): Record<string, unknown> {
   const result: Record<string, unknown> =
     upstream && typeof upstream === 'object' && !Array.isArray(upstream)
       ? { ...(upstream as Record<string, unknown>) }
@@ -191,6 +239,13 @@ export function mergeCloudCodeCatalog(upstream: unknown, entries: CatalogEntry[]
     }
   }
   if (!merged) result.models = Object.fromEntries(entries.map((entry) => [entry.slug, { ...entry.mapEntry }]));
+  if (Object.keys(groupedModels).length > 0) {
+    const existingGrouped =
+      result.groupedModels && typeof result.groupedModels === 'object' && !Array.isArray(result.groupedModels)
+        ? (result.groupedModels as Record<string, unknown>)
+        : {};
+    result.groupedModels = { ...existingGrouped, ...groupedModels };
+  }
   if (!entries.length) return result;
 
   const ids = [...new Set(entries.map((entry) => entry.slug))];

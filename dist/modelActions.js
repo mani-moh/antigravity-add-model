@@ -39,6 +39,7 @@ const path = __importStar(require("node:path"));
 const modelIdentity_1 = require("./modelIdentity");
 const modelUtils_1 = require("./proxy/modelUtils");
 const chatContext_1 = require("./chatContext");
+const liveIntel_1 = require("./liveIntel");
 function createModelActions(manager) {
     return {
         'storage:get-custom-models': () => {
@@ -115,6 +116,7 @@ function createModelActions(manager) {
         'storage:test-gateway': manager.testGateway,
         'storage:import-gateway-models': manager.importGatewayModels,
         'storage:open-gateway-dashboard': manager.openDashboard,
+        'storage:get-live-model-intel': (forceRefresh) => (0, liveIntel_1.getLiveIntelSnapshot)(forceRefresh === true),
         'storage:google-login': manager.googleLogin,
         'storage:google-login-cancel': manager.googleLoginCancel,
         'storage:google-test-account': manager.googleTestAccount,

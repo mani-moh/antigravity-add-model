@@ -40,6 +40,20 @@ const path = __importStar(require("node:path"));
 const cryptoStore = __importStar(require("./cryptoStore"));
 const modelManagement_1 = require("./modelManagement");
 const modelActions_1 = require("./modelActions");
+function parseSafeExternalUrl(rawUrl) {
+    const value = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    let parsed;
+    try {
+        parsed = new URL(value);
+    }
+    catch {
+        throw new Error('Invalid usage URL');
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+        throw new Error('Invalid usage URL');
+    }
+    return parsed.toString();
+}
 function registerCustomModelHandlers() {
     const manager = (0, modelManagement_1.createModelManager)(path.join(electron_1.app.getPath('home'), '.gemini', 'antigravity'), cryptoStore, (url) => electron_1.shell.openExternal(url));
     const handle = (channel, action) => {
@@ -57,5 +71,50 @@ function registerCustomModelHandlers() {
     };
     for (const [channel, action] of Object.entries((0, modelActions_1.createModelActions)(manager)))
         handle(channel, action);
+    let usageWindow;
+    handle('storage:open-usage-window', (rawUrl, rawTitle) => {
+        const url = parseSafeExternalUrl(rawUrl);
+        const title = typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim() : 'Provider Usage & Quotas';
+        const electronRuntime = require('electron');
+        const workArea = electronRuntime.screen?.getPrimaryDisplay?.().workArea || { x: 0, y: 0, width: 1280, height: 800 };
+        const width = Math.min(480, Math.max(360, Math.floor(workArea.width * 0.32)));
+        const height = Math.min(680, Math.max(460, Math.floor(workArea.height * 0.72)));
+        const x = workArea.x + workArea.width - width - 16;
+        const y = workArea.y + workArea.height - height - 16;
+        if (usageWindow && !usageWindow.isDestroyed()) {
+            usageWindow.setTitle(title);
+            usageWindow.setBounds({ x, y, width, height });
+            void Promise.resolve(usageWindow.loadURL(url)).catch(() => { });
+            if (usageWindow.isMinimized?.())
+                usageWindow.restore();
+            usageWindow.show();
+            usageWindow.focus();
+            return { success: true };
+        }
+        usageWindow = new electron_1.BrowserWindow({
+            width,
+            height,
+            x,
+            y,
+            title,
+            autoHideMenuBar: true,
+            webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+        });
+        usageWindow.webContents?.setWindowOpenHandler?.(({ url: nextUrl }) => {
+            try {
+                const safe = parseSafeExternalUrl(nextUrl);
+                void Promise.resolve(electron_1.shell.openExternal(safe)).catch(() => { });
+            }
+            catch {
+                // Ignore unsafe popup protocols
+            }
+            return { action: 'deny' };
+        });
+        usageWindow.on('closed', () => {
+            usageWindow = undefined;
+        });
+        void Promise.resolve(usageWindow.loadURL(url)).catch(() => { });
+        return { success: true };
+    });
 }
 //# sourceMappingURL=customIpc.js.map

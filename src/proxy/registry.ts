@@ -107,7 +107,7 @@ export function getProviderUrl(
   let pathname = url.pathname.replace(/\/+$/, '');
   const anthropicFormat = translator === anthropic;
   pathname = pathname.replace(/\/(?:chat\/completions|completions|messages)$/, '');
-  if (!pathname) pathname = '/v1';
+  if (!pathname && url.hostname !== 'api.perplexity.ai') pathname = '/v1';
   pathname += anthropicFormat ? '/messages' : '/chat/completions';
   url.pathname = pathname;
   return url.toString();

@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { allocateModelIdentities } from './modelIdentity';
 import { nativeCatalogCapabilities, nativeModelExperiments, type CustomModelConfig } from './proxy/modelUtils';
 import { getContextInformation } from './chatContext';
+import { getLiveIntelSnapshot } from './liveIntel';
 
 export function createModelActions(
   manager: ReturnType<typeof createModelManager>,
@@ -83,6 +84,7 @@ export function createModelActions(
     'storage:test-gateway': manager.testGateway,
     'storage:import-gateway-models': manager.importGatewayModels,
     'storage:open-gateway-dashboard': manager.openDashboard,
+    'storage:get-live-model-intel': (forceRefresh?: unknown) => getLiveIntelSnapshot(forceRefresh === true),
     'storage:google-login': manager.googleLogin,
     'storage:google-login-cancel': manager.googleLoginCancel,
     'storage:google-test-account': manager.googleTestAccount,

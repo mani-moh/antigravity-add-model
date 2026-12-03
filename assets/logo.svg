@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Antigravity Add Model">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1020"/>
+      <stop offset="100%" stop-color="#17203A"/>
+    </linearGradient>
+    <linearGradient id="border" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="hub" x1="20" y1="14" x2="44" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Dark-mode-friendly rounded surface -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="url(#border)" stroke-width="1.5"/>
+
+  <!-- Floating Antigravity layers -->
+  <path d="M14 45.5L32 54L50 45.5" fill="none" stroke="#6366F1" stroke-opacity="0.45" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14 39L32 47.5L50 39" fill="none" stroke="#818CF8" stroke-opacity="0.82" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Multi-provider routing paths -->
+  <path d="M32 34C32 25.5 22 25.5 18.5 18.5" fill="none" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M32 34V14.5" fill="none" stroke="#A5B4FC" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M32 34C32 25.5 42 25.5 45.5 18.5" fill="none" stroke="#34D399" stroke-width="2.4" stroke-linecap="round"/>
+
+  <!-- Provider nodes -->
+  <circle cx="18.5" cy="18.5" r="4" fill="#38BDF8"/>
+  <circle cx="32" cy="14.5" r="4.5" fill="#E0E7FF" stroke="#818CF8" stroke-width="1.75"/>
+  <circle cx="45.5" cy="18.5" r="4" fill="#34D399"/>
+
+  <!-- Central routing hub -->
+  <circle cx="32" cy="34" r="5" fill="url(#hub)"/>
+  <circle cx="32" cy="34" r="2" fill="#0B1020"/>
+</svg>

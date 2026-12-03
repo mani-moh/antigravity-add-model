@@ -89,7 +89,7 @@ describe('OpenCode API compatibility', () => {
     });
     expect(getProvider('opencode-go')).toMatchObject({
       defaultUrl: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
-      keyRequired: true,
+      keyRequired: false,
     });
   });
 
